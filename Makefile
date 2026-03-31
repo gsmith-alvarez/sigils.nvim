@@ -1,11 +1,16 @@
-TESTS_INIT=tests/init.lua
 TESTS_DIR=tests
 
-.PHONY: test
+.PHONY: test test-file
 
 test:
-	@nvim \
-		--headless \
-		--noplugin \
-		-u ${TESTS_INIT} \
-		-c "PlenaryBustedDirectory ${TESTS_DIR} { minimal_init = '${TESTS_INIT}' }"
+	@for f in $(TESTS_DIR)/*_spec.lua; do \
+		echo "=== $$f ==="; \
+		nvim --headless --noplugin -u tests/init.lua \
+			+"luafile $$f" \
+			+"qa!" || exit 1; \
+	done
+
+test-file:
+	@nvim --headless --noplugin -u tests/init.lua \
+		+"luafile $(FILE)" \
+		+"qa!"
