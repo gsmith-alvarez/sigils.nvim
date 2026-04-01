@@ -163,4 +163,42 @@ test('setup auto-detects project persist path', function()
   assert(root ~= nil, 'project root should be detected')
 end)
 
+test('public API includes rebake', function()
+  local marks = require('sigils')
+  assert(type(marks.rebake) == 'function', 'rebake should be a function')
+end)
+
+test('rebake updates golem at new position', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  local test_root = vim.fn.tempname()
+  vim.fn.mkdir(test_root, 'p')
+  state.set_project_root(test_root)
+
+  local filepath = test_root .. '/rebake.lua'
+  local f = io.open(filepath, 'w')
+  f:write('old line\nnew target\nthird line\n')
+  f:close()
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(filepath))
+  local bufnr = vim.api.nvim_get_current_buf()
+
+  -- Golem A was on line 1
+  state.set_golem('A', { file = 'rebake.lua', line = 1, content = 'old line' })
+
+  -- Move cursor to line 2 and rebake
+  vim.api.nvim_win_set_cursor(0, { 2, 0 })
+  vim.cmd('normal! mA')
+  state.update_golem_from_mark('A', bufnr)
+
+  local g = state.get_golem('A')
+  assert(g.line == 2, 'golem A should now be on line 2, got ' .. tostring(g.line))
+  assert(g.content == 'new target', 'content should be "new target", got ' .. tostring(g.content))
+
+  vim.cmd('delmarks A')
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+  vim.fn.delete(test_root, 'rf')
+end)
+
 print('All init tests passed')

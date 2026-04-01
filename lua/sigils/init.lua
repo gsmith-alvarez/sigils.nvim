@@ -34,6 +34,7 @@ local defaults = {
         pick_buf = { '<leader>mM', 'Pick buffer marks' },
         preview = { '<leader>mP', 'Preview mark' },
         toggle_signs = { '<leader>mS', 'Toggle sign column display' },
+        rebake = { '<leader>mr', 'Re-bake stale mark at cursor' },
     },
     persist = {
         path = nil, -- auto: <git_root>/.nvim/sigils.json
@@ -115,6 +116,25 @@ local function setup_keymaps(km)
     end
     if km.toggle_signs then
         map(km.toggle_signs, M.toggle_signs)
+    end
+    if km.rebake then
+        map(km.rebake, M.rebake)
+    end
+
+    if config.router and config.router.enabled then
+        vim.keymap.set('n', "'", function()
+            local ok, char = pcall(vim.fn.getcharstr)
+            if not ok or char == '\27' then return end
+
+            if util.is_upper(char) then
+                local result = nav.smart_jump(char)
+                if result.stale then
+                    notify("Mark '" .. char .. "' is stale. Use rebake to update.", vim.log.levels.WARN)
+                end
+            else
+                vim.api.nvim_feedkeys("'" .. char, 'n', false)
+            end
+        end, { desc = 'Smart mark router', silent = true })
     end
 end
 
@@ -407,6 +427,19 @@ end
 
 function M.toggle_signs()
     signs.toggle()
+end
+
+function M.rebake()
+    vim.ui.input({ prompt = 'Mark to re-bake: ' }, function(input)
+        if input and #input == 1 and util.is_upper(input) then
+            local bufnr = vim.api.nvim_get_current_buf()
+            vim.cmd('normal! m' .. input)
+            state.update_golem_from_mark(input, bufnr)
+            state.save()
+            signs.refresh(bufnr)
+            notify('Mark `' .. input .. '` re-baked')
+        end
+    end)
 end
 
 function M.setup(opts)
