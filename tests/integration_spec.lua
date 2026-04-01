@@ -11,14 +11,14 @@ end
 
 test('full lifecycle: setup, set, navigate, annotate, persist', function()
   -- Clear any prior state
-  package.loaded['marks'] = nil
-  package.loaded['marks.state'] = nil
-  package.loaded['marks.signs'] = nil
-  package.loaded['marks.nav'] = nil
-  package.loaded['marks.picker'] = nil
-  package.loaded['marks.util'] = nil
+  package.loaded['sigils'] = nil
+  package.loaded['sigils.state'] = nil
+  package.loaded['sigils.signs'] = nil
+  package.loaded['sigils.nav'] = nil
+  package.loaded['sigils.picker'] = nil
+  package.loaded['sigils.util'] = nil
 
-  local marks = require('sigil')
+  local marks = require('sigils')
   marks.setup({
     keymaps = false,
     notify = false,
@@ -53,7 +53,7 @@ test('full lifecycle: setup, set, navigate, annotate, persist', function()
   marks.set_next() -- should place 'b' on line 5
 
   -- Verify marks exist
-  local state = require('sigil.state')
+  local state = require('sigils.state')
   state.invalidate(bufnr)
   local m = state.get_marks(bufnr)
   assert(m['a'] and m['a'].line == 1, 'mark a should be on line 1')
@@ -68,7 +68,7 @@ test('full lifecycle: setup, set, navigate, annotate, persist', function()
   assert(vim.api.nvim_win_get_cursor(0)[1] == 1, 'prev should jump to line 1')
 
   -- 3. Signs should be present
-  local ns = vim.api.nvim_create_namespace('sigil_signs')
+  local ns = vim.api.nvim_create_namespace('sigils_signs')
   marks.refresh()
   local extmarks = vim.api.nvim_buf_get_extmarks(bufnr, ns, 0, -1, { details = true })
   assert(#extmarks >= 2, 'expected at least 2 sign extmarks, got ' .. #extmarks)
@@ -120,7 +120,7 @@ test('annotation persistence roundtrip', function()
   vim.fn.mkdir(test_dir .. '/.nvim', 'p')
   vim.fn.mkdir(test_dir .. '/src', 'p')
 
-  local marks = require('sigil')
+  local marks = require('sigils')
   marks.setup({ keymaps = false, notify = false })
 
   local state = require('sigil.state')

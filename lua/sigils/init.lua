@@ -88,7 +88,7 @@ local function setup_autocmds()
   if augroup then
     vim.api.nvim_del_augroup_by_id(augroup)
   end
-  augroup = vim.api.nvim_create_augroup('sigil_nvim', { clear = true })
+  augroup = vim.api.nvim_create_augroup('sigils_nvim', { clear = true })
 
   vim.api.nvim_create_autocmd('BufEnter', {
     group = augroup,

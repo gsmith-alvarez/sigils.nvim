@@ -3,7 +3,7 @@ local util = require('sigil.util')
 
 local M = {}
 
-local ns = vim.api.nvim_create_namespace('sigil_signs')
+local ns = vim.api.nvim_create_namespace('sigils_signs')
 local config = {}
 local attached_bufs = {}
 

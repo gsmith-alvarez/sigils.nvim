@@ -1,4 +1,4 @@
-# sigil.nvim
+# sigils.nvim
 
 Personal marks plugin for Neovim 0.12+. Event-driven sign rendering, mark annotations,
 and optional snacks.nvim picker integration.
@@ -8,7 +8,7 @@ and optional snacks.nvim picker integration.
 ```lua
 -- lazy.nvim
 {
-  'your-username/sigil.nvim',
+  'your-username/sigils.nvim',
   event = 'BufReadPost',
   opts = {},
 }
@@ -17,7 +17,7 @@ and optional snacks.nvim picker integration.
 ## Configuration
 
 ```lua
-require('sigil').setup({
+require('sigils').setup({
   builtin_marks = { '.', '^' },
   cyclic = true,
   notify = true,
@@ -52,19 +52,19 @@ Set `keymaps = false` to disable all default keymaps.
 
 | Function | Description |
 |----------|-------------|
-| `sigil.set(char?)` | Set mark at cursor (prompts if no char) |
-| `sigil.set_next()` | Auto-assign next available mark |
-| `sigil.toggle()` | Toggle mark on current line |
-| `sigil.delete(char)` | Delete specific mark |
-| `sigil.delete_line()` | Delete all marks on current line |
-| `sigil.delete_buf()` | Delete all marks in buffer |
-| `sigil.next()` | Jump to next mark |
-| `sigil.prev()` | Jump to previous mark |
-| `sigil.annotate(char?)` | Add/edit annotation |
-| `sigil.pick(opts?)` | Open snacks.picker |
-| `sigil.preview()` | Preview mark in float |
-| `sigil.refresh()` | Force refresh signs |
-| `sigil.toggle_signs()` | Toggle sign display |
+| `sigils.set(char?)` | Set mark at cursor (prompts if no char) |
+| `sigils.set_next()` | Auto-assign next available mark |
+| `sigils.toggle()` | Toggle mark on current line |
+| `sigils.delete(char)` | Delete specific mark |
+| `sigils.delete_line()` | Delete all marks on current line |
+| `sigils.delete_buf()` | Delete all marks in buffer |
+| `sigils.next()` | Jump to next mark |
+| `sigils.prev()` | Jump to previous mark |
+| `sigils.annotate(char?)` | Add/edit annotation |
+| `sigils.pick(opts?)` | Open snacks.picker |
+| `sigils.preview()` | Preview mark in float |
+| `sigils.refresh()` | Force refresh signs |
+| `sigils.toggle_signs()` | Toggle sign display |
 
 ## Keymaps
 
