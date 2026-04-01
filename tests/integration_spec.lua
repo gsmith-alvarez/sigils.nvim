@@ -165,4 +165,34 @@ test('golem lifecycle: set A-Z mark, persist, reload, restore', function()
   vim.fn.delete(test_root, 'rf')
 end)
 
+test('smart_jump detects stale mark and reports it', function()
+  local state = require('sigils.state')
+  local nav = require('sigils.nav')
+  state.reset()
+
+  local test_root = vim.fn.tempname()
+  vim.fn.mkdir(test_root, 'p')
+  state.set_project_root(test_root)
+
+  local filepath = test_root .. '/drift.lua'
+  local f = io.open(filepath, 'w')
+  f:write('this line changed\nsecond line\n')
+  f:close()
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(filepath))
+  local bufnr = vim.api.nvim_get_current_buf()
+
+  -- Golem stored with old content
+  state.set_golem('D', { file = 'drift.lua', line = 1, content = 'original first line' })
+  state.restore_golems(bufnr)
+
+  local result = nav.smart_jump('D')
+  assert(result.jumped == true, 'should have jumped')
+  assert(result.stale == true, 'should detect stale (content mismatch)')
+
+  vim.cmd('delmarks D')
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+  vim.fn.delete(test_root, 'rf')
+end)
+
 print('All integration tests passed')
