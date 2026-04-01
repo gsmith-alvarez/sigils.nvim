@@ -1,5 +1,5 @@
-local state = require('sigil.state')
-local util = require('sigil.util')
+local state = require('sigils.state')
+local util = require('sigils.util')
 
 local M = {}
 
@@ -36,8 +36,6 @@ function M.build_items(opts)
     end
   end
 
-  local project_root = opts.project_root or util.git_root(0)
-
   for _, bufnr in ipairs(buffers) do
     local marks = state.get_marks(bufnr)
     local buf_name = vim.api.nvim_buf_get_name(bufnr)
@@ -51,7 +49,7 @@ function M.build_items(opts)
           line_text = lines[1] or ''
         end
 
-        local annotation = state.get_annotation(char, bufnr, project_root)
+        local annotation = state.get_annotation(char, bufnr)
 
         -- Stale detection: compare current line content to snapshot
         local stale = false
@@ -97,11 +95,9 @@ function M.marks(opts)
   end
 
   local bufnr = vim.api.nvim_get_current_buf()
-  local project_root = util.git_root(bufnr)
   local items = M.build_items({
     scope = opts.scope or 'all',
     bufnr = bufnr,
-    project_root = project_root,
   })
 
   local entries = {}
@@ -158,9 +154,8 @@ function M.marks(opts)
           picker:close()
           vim.ui.input({ prompt = 'Annotation for mark ' .. m.mark .. ': ' }, function(text)
             if text then
-              local root = project_root or util.git_root(m.bufnr)
-              state.set_annotation(m.mark, m.bufnr, text, root)
-              state.save(root)
+              state.set_annotation(m.mark, m.bufnr, text)
+              state.save()
             end
           end)
         end

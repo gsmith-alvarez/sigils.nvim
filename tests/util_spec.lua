@@ -11,26 +11,26 @@ end
 
 -- Mark classification tests
 test('is_letter returns true for lowercase', function()
-  local util = require('sigil.util')
+  local util = require('sigils.util')
   assert(util.is_letter('a') == true)
   assert(util.is_letter('z') == true)
 end)
 
 test('is_letter returns true for uppercase', function()
-  local util = require('sigil.util')
+  local util = require('sigils.util')
   assert(util.is_letter('A') == true)
   assert(util.is_letter('Z') == true)
 end)
 
 test('is_letter returns false for non-letters', function()
-  local util = require('sigil.util')
+  local util = require('sigils.util')
   assert(util.is_letter('.') == false)
   assert(util.is_letter('1') == false)
   assert(util.is_letter('^') == false)
 end)
 
 test('is_upper identifies uppercase only', function()
-  local util = require('sigil.util')
+  local util = require('sigils.util')
   assert(util.is_upper('A') == true)
   assert(util.is_upper('Z') == true)
   assert(util.is_upper('a') == false)
@@ -38,7 +38,7 @@ test('is_upper identifies uppercase only', function()
 end)
 
 test('is_lower identifies lowercase only', function()
-  local util = require('sigil.util')
+  local util = require('sigils.util')
   assert(util.is_lower('a') == true)
   assert(util.is_lower('z') == true)
   assert(util.is_lower('A') == false)
@@ -46,7 +46,7 @@ test('is_lower identifies lowercase only', function()
 end)
 
 test('is_builtin identifies builtin marks', function()
-  local util = require('sigil.util')
+  local util = require('sigils.util')
   assert(util.is_builtin('.') == true)
   assert(util.is_builtin('^') == true)
   assert(util.is_builtin('<') == true)
@@ -58,7 +58,7 @@ end)
 
 -- Buffer exclusion tests
 test('is_excluded returns true for excluded filetype', function()
-  local util = require('sigil.util')
+  local util = require('sigils.util')
   local bufnr = vim.api.nvim_create_buf(false, true)
   vim.bo[bufnr].filetype = 'neo-tree'
   local config = {
@@ -70,7 +70,7 @@ test('is_excluded returns true for excluded filetype', function()
 end)
 
 test('is_excluded returns true for excluded buftype', function()
-  local util = require('sigil.util')
+  local util = require('sigils.util')
   -- nvim_create_buf(false, true) creates a scratch buffer with buftype='nofile'
   local bufnr = vim.api.nvim_create_buf(false, true)
   local config = {
@@ -82,7 +82,7 @@ test('is_excluded returns true for excluded buftype', function()
 end)
 
 test('is_excluded returns false for normal buffer', function()
-  local util = require('sigil.util')
+  local util = require('sigils.util')
   local bufnr = vim.api.nvim_create_buf(true, false)
   local config = {
     excluded_filetypes = { 'neo-tree' },
@@ -94,20 +94,20 @@ end)
 
 -- Git root tests
 test('git_root returns string for git repo', function()
-  local util = require('sigil.util')
+  local util = require('sigils.util')
   local root = util.git_root(0)
   assert(type(root) == 'string', 'expected string, got ' .. type(root))
 end)
 
 -- Path helpers
 test('relative_path strips root prefix', function()
-  local util = require('sigil.util')
+  local util = require('sigils.util')
   local rel = util.relative_path('/home/user/project/lua/foo.lua', '/home/user/project')
   assert(rel == 'lua/foo.lua', 'expected lua/foo.lua, got ' .. tostring(rel))
 end)
 
 test('relative_path handles trailing slash', function()
-  local util = require('sigil.util')
+  local util = require('sigils.util')
   local rel = util.relative_path('/home/user/project/lua/foo.lua', '/home/user/project/')
   assert(rel == 'lua/foo.lua', 'expected lua/foo.lua, got ' .. tostring(rel))
 end)

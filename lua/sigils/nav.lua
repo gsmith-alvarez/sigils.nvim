@@ -1,5 +1,5 @@
-local state = require('sigil.state')
-local util = require('sigil.util')
+local state = require('sigils.state')
+local util = require('sigils.util')
 
 local M = {}
 

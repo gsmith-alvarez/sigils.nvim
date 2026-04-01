@@ -22,13 +22,13 @@ local default_config = {
 }
 
 test('signs module loads', function()
-  local signs = require('sigil.signs')
+  local signs = require('sigils.signs')
   assert(signs ~= nil)
 end)
 
 test('refresh places extmarks for marks', function()
-  local signs = require('sigil.signs')
-  local state = require('sigil.state')
+  local signs = require('sigils.signs')
+  local state = require('sigils.state')
   state.reset()
   signs.setup(default_config)
 
@@ -59,8 +59,8 @@ test('refresh places extmarks for marks', function()
 end)
 
 test('refresh clears old extmarks before placing new ones', function()
-  local signs = require('sigil.signs')
-  local state = require('sigil.state')
+  local signs = require('sigils.signs')
+  local state = require('sigils.state')
   state.reset()
   signs.setup(default_config)
 
@@ -92,8 +92,8 @@ test('refresh clears old extmarks before placing new ones', function()
 end)
 
 test('refresh skips excluded buffers', function()
-  local signs = require('sigil.signs')
-  local state = require('sigil.state')
+  local signs = require('sigils.signs')
+  local state = require('sigils.state')
   state.reset()
 
   local config = vim.deepcopy(default_config)
@@ -112,8 +112,8 @@ test('refresh skips excluded buffers', function()
 end)
 
 test('refresh does nothing when signs disabled', function()
-  local signs = require('sigil.signs')
-  local state = require('sigil.state')
+  local signs = require('sigils.signs')
+  local state = require('sigils.state')
   state.reset()
 
   local config = vim.deepcopy(default_config)

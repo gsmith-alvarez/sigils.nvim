@@ -88,6 +88,7 @@ stored per-project and surfaced in the snacks.picker.
 **Git root detection:** `vim.fs.root(0, ".git")` — native in 0.12, no shell-out needed.
 
 **Schema:**
+
 ```json
 {
   "relative/path/to/file.lua": {
@@ -100,10 +101,23 @@ stored per-project and surfaced in the snacks.picker.
 **UX:** When setting a mark with annotation mode enabled, a `vim.ui.input` prompt appears.
 Can also be added/edited after the fact via `:Marks annotate`.
 
-**Trouble integration:** Annotated marks are optionally surfaced in the Trouble / quickfix
-pipeline alongside TODO/FIXME entries from `todo-comments.nvim`. Each annotated mark
-appears as a quickfix entry with its annotation as the description, making it visible in
-the same workflow already used for code notes.
+Aerial.nvim Integration (Structural Surfacing)
+
+Problem with old spec: trouble.nvim surfaces marks as a flat list of errors or TODOs, stripping away the structural context of the file.
+
+Implementation: Annotated marks are injected directly into the aerial.nvim document outline. sigials.nvim leverages Aerial's API to overlay custom extmarks/signs onto the symbol tree.
+
+    Inline Indicators: When you open the Aerial window, any class, function, or method that contains a global mark will visually display its Sigial letter (e.g., [A]) and its custom annotation right next to the symbol name in the tree.
+
+    The "Pinned" Scope: (Optional) Expose a custom Aerial backend or filter mode that collapses the outline to only show the branches of the code tree that currently hold a Sigial, giving you an instant, high-level map of your active working context.
+
+    UX: This completely replaces the need for :Sigials quickfix. Your marks are now visible exactly where you already look to understand file structure, seamlessly merging project-level navigation with file-level semantics.
+
+How this works under the hood
+
+To build this, you won't need to rewrite Aerial. You just need to use Neovim's nvim_buf_set_extmark API targeting the Aerial window buffer.
+
+When Aerial renders its tree, your sigials.nvim listens for that event and loops through your sigials.json state. If it finds a mark on line 42, and Aerial has a symbol spanning line 40-50, you slap a virtual text annotation (like <- [A] Main Loop) onto that line in the Aerial UI.
 
 ### Stale Mark Detection
 
@@ -257,17 +271,17 @@ require("marks").setup({
 
 ## Commands
 
-| Command | Description |
-|---|---|
-| `:Marks list [scope]` | Open snacks.picker (scope: buffer, project, all) |
-| `:Marks set [char]` | Set mark (interactive if no char given) |
-| `:Marks toggle [char]` | Toggle mark at cursor |
-| `:Marks delete [scope/char]` | Delete mark(s) |
-| `:Marks annotate [char]` | Add/edit annotation on a mark |
-| `:Marks next` | Jump to next mark in buffer |
-| `:Marks prev` | Jump to previous mark in buffer |
-| `:Marks preview` | Preview mark under cursor in float |
-| `:Marks quickfix [scope]` | Send marks to quickfix / Trouble |
+| Command                      | Description                                      |
+| ---------------------------- | ------------------------------------------------ |
+| `:Marks list [scope]`        | Open snacks.picker (scope: buffer, project, all) |
+| `:Marks set [char]`          | Set mark (interactive if no char given)          |
+| `:Marks toggle [char]`       | Toggle mark at cursor                            |
+| `:Marks delete [scope/char]` | Delete mark(s)                                   |
+| `:Marks annotate [char]`     | Add/edit annotation on a mark                    |
+| `:Marks next`                | Jump to next mark in buffer                      |
+| `:Marks prev`                | Jump to previous mark in buffer                  |
+| `:Marks preview`             | Preview mark under cursor in float               |
+| `:Marks quickfix [scope]`    | Send marks to quickfix / Trouble                 |
 
 ---
 
@@ -276,45 +290,45 @@ require("marks").setup({
 All under `<leader>m`. Keymaps are defined in `core/plugin-keymaps.lua`, not in the plugin.
 Can be skipped entirely with `keymaps = false` during setup.
 
-| Key | Action |
-|---|---|
-| `<leader>mm` | Open picker — all marks |
-| `<leader>mM` | Open picker — buffer marks only |
-| `<leader>ms` | Set next available mark |
-| `<leader>mt` | Toggle mark at cursor |
-| `<leader>ma` | Annotate mark at cursor |
+| Key          | Action                                       |
+| ------------ | -------------------------------------------- |
+| `<leader>mm` | Open picker — all marks                      |
+| `<leader>mM` | Open picker — buffer marks only              |
+| `<leader>ms` | Set next available mark                      |
+| `<leader>mt` | Toggle mark at cursor                        |
+| `<leader>ma` | Annotate mark at cursor                      |
 | `<leader>mF` | Set mark snapped to treesitter function node |
-| `<leader>mj` | Next mark |
-| `<leader>mk` | Previous mark |
-| `<leader>md` | Delete marks on current line |
-| `<leader>mD` | Delete all marks in buffer |
-| `<leader>mq` | Send all marks to quickfix / Trouble |
+| `<leader>mj` | Next mark                                    |
+| `<leader>mk` | Previous mark                                |
+| `<leader>md` | Delete marks on current line                 |
+| `<leader>mD` | Delete all marks in buffer                   |
+| `<leader>mq` | Send all marks to quickfix / Trouble         |
 
 ---
 
 ## 0.12 API Usage Summary
 
-| Feature | Old approach | 0.12 approach |
-|---|---|---|
-| Sign rendering trigger | `vim.loop.new_timer()` poll | `MarkSet` autocmd + `nvim_buf_attach` |
-| Git root detection | `vim.fn.system("git rev-parse ...")` | `vim.fs.root(0, ".git")` |
-| List iteration | Manual loops | `vim.iter()` |
-| Path utilities | `plenary.path` | `vim.fs.*` |
-| JSON encode/decode | `vim.fn.json_encode` | `vim.json.encode` / `vim.json.decode` |
-| Async shell (if needed) | `plenary.job` | `vim.system()` |
+| Feature                 | Old approach                         | 0.12 approach                         |
+| ----------------------- | ------------------------------------ | ------------------------------------- |
+| Sign rendering trigger  | `vim.loop.new_timer()` poll          | `MarkSet` autocmd + `nvim_buf_attach` |
+| Git root detection      | `vim.fn.system("git rev-parse ...")` | `vim.fs.root(0, ".git")`              |
+| List iteration          | Manual loops                         | `vim.iter()`                          |
+| Path utilities          | `plenary.path`                       | `vim.fs.*`                            |
+| JSON encode/decode      | `vim.fn.json_encode`                 | `vim.json.encode` / `vim.json.decode` |
+| Async shell (if needed) | `plenary.job`                        | `vim.system()`                        |
 
 ---
 
 ## Dependencies
 
-| Dependency | Status | Notes |
-|---|---|---|
-| `snacks.nvim` | Required | Picker, notifications, preview — already in config |
-| `nvim-treesitter` | Optional | Only for `treesitter_snap` — already in config |
-| `trouble.nvim` | Optional | Annotated marks to quickfix pipeline — already in config |
-| `fzf-lua` | **Removed** | Replaced by snacks.picker |
-| `plenary.nvim` | **Removed** | Replaced by 0.12 stdlib |
-| `pickme.nvim` | **Removed** | Replaced by snacks.picker |
+| Dependency        | Status      | Notes                                                    |
+| ----------------- | ----------- | -------------------------------------------------------- |
+| `snacks.nvim`     | Required    | Picker, notifications, preview — already in config       |
+| `nvim-treesitter` | Optional    | Only for `treesitter_snap` — already in config           |
+| `trouble.nvim`    | Optional    | Annotated marks to quickfix pipeline — already in config |
+| `fzf-lua`         | **Removed** | Replaced by snacks.picker                                |
+| `plenary.nvim`    | **Removed** | Replaced by 0.12 stdlib                                  |
+| `pickme.nvim`     | **Removed** | Replaced by snacks.picker                                |
 
 ---
 

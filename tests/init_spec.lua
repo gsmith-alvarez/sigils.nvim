@@ -124,12 +124,12 @@ test('toggle places mark if none on line, removes if present', function()
 
   -- First toggle: should place a mark
   marks.toggle()
-  local state = require('sigil.state')
+  local state = require('sigils.state')
   state.invalidate(bufnr)
   local m = state.get_marks(bufnr)
   local has_mark = false
   for char, data in pairs(m) do
-    if require('sigil.util').is_lower(char) and data.line == 1 then
+    if require('sigils.util').is_lower(char) and data.line == 1 then
       has_mark = true
     end
   end
@@ -141,7 +141,7 @@ test('toggle places mark if none on line, removes if present', function()
   m = state.get_marks(bufnr)
   has_mark = false
   for char, data in pairs(m) do
-    if require('sigil.util').is_lower(char) and data.line == 1 then
+    if require('sigils.util').is_lower(char) and data.line == 1 then
       has_mark = true
     end
   end

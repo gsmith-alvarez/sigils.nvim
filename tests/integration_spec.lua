@@ -97,7 +97,7 @@ test('full lifecycle: setup, set, navigate, annotate, persist', function()
   m = state.get_marks(bufnr)
   local has_line3 = false
   for char, data in pairs(m) do
-    if require('sigil.util').is_lower(char) and data.line == 3 then
+    if require('sigils.util').is_lower(char) and data.line == 3 then
       has_line3 = true
     end
   end
@@ -117,27 +117,28 @@ test('annotation persistence roundtrip', function()
   package.loaded['marks.util'] = nil
 
   local test_dir = vim.fn.tempname()
-  vim.fn.mkdir(test_dir .. '/.nvim', 'p')
   vim.fn.mkdir(test_dir .. '/src', 'p')
+  local persist_file = test_dir .. '/sigils.json'
 
   local marks = require('sigils')
-  marks.setup({ keymaps = false, notify = false })
+  marks.setup({ keymaps = false, notify = false, persist = { path = persist_file } })
 
-  local state = require('sigil.state')
+  local state = require('sigils.state')
   local bufnr = vim.api.nvim_create_buf(true, false)
   vim.api.nvim_buf_set_name(bufnr, test_dir .. '/src/main.lua')
   vim.api.nvim_set_current_buf(bufnr)
   vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { 'return {}' })
 
   -- Set annotation directly (bypassing vim.ui.input)
-  state.set_annotation('a', bufnr, 'module entry', test_dir)
-  state.save(test_dir)
+  state.set_annotation('a', bufnr, 'module entry')
+  state.save()
 
   -- Reset and reload
   state.reset()
-  state.load(test_dir)
+  state.set_path(persist_file)
+  state.load()
 
-  local text = state.get_annotation('a', bufnr, test_dir)
+  local text = state.get_annotation('a', bufnr)
   assert(text == 'module entry', 'expected "module entry", got ' .. tostring(text))
 
   vim.api.nvim_buf_delete(bufnr, { force = true })

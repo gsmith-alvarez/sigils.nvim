@@ -10,13 +10,13 @@ local function test(name, fn)
 end
 
 test('picker module loads without snacks', function()
-  local picker = require('sigil.picker')
+  local picker = require('sigils.picker')
   assert(picker ~= nil)
 end)
 
 test('build_items returns mark entries for buffer scope', function()
-  local state = require('sigil.state')
-  local picker = require('sigil.picker')
+  local state = require('sigils.state')
+  local picker = require('sigils.picker')
   state.reset()
 
   local bufnr = vim.api.nvim_create_buf(true, false)
@@ -46,8 +46,8 @@ test('build_items returns mark entries for buffer scope', function()
 end)
 
 test('build_items includes annotation when present', function()
-  local state = require('sigil.state')
-  local picker = require('sigil.picker')
+  local state = require('sigils.state')
+  local picker = require('sigils.picker')
   state.reset()
 
   local bufnr = vim.api.nvim_create_buf(true, false)
@@ -59,12 +59,11 @@ test('build_items includes annotation when present', function()
   vim.cmd('normal! ma')
   state.invalidate(bufnr)
 
-  state.set_annotation('a', bufnr, 'entry point', '/tmp/test_proj')
+  state.set_annotation('a', bufnr, 'entry point')
 
   local items = picker.build_items({
     scope = 'buffer',
     bufnr = bufnr,
-    project_root = '/tmp/test_proj',
   })
 
   local found = false
@@ -82,7 +81,7 @@ test('build_items includes annotation when present', function()
 end)
 
 test('marks function warns when snacks not available', function()
-  local picker = require('sigil.picker')
+  local picker = require('sigils.picker')
   local warned = false
   local orig_notify = vim.notify
   vim.notify = function(msg, level)

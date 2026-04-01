@@ -10,7 +10,7 @@ local function test(name, fn)
 end
 
 local function setup_buffer_with_marks()
-  local state = require('sigil.state')
+  local state = require('sigils.state')
   state.reset()
   local bufnr = vim.api.nvim_create_buf(true, false)
   vim.api.nvim_set_current_buf(bufnr)
@@ -29,7 +29,7 @@ local function setup_buffer_with_marks()
 end
 
 test('next jumps to next mark below cursor', function()
-  local nav = require('sigil.nav')
+  local nav = require('sigils.nav')
   nav.setup({ cyclic = true })
   local bufnr = setup_buffer_with_marks()
 
@@ -43,7 +43,7 @@ test('next jumps to next mark below cursor', function()
 end)
 
 test('prev jumps to previous mark above cursor', function()
-  local nav = require('sigil.nav')
+  local nav = require('sigils.nav')
   nav.setup({ cyclic = true })
   local bufnr = setup_buffer_with_marks()
 
@@ -57,7 +57,7 @@ test('prev jumps to previous mark above cursor', function()
 end)
 
 test('next wraps around when cyclic', function()
-  local nav = require('sigil.nav')
+  local nav = require('sigils.nav')
   nav.setup({ cyclic = true })
   local bufnr = setup_buffer_with_marks()
 
@@ -71,7 +71,7 @@ test('next wraps around when cyclic', function()
 end)
 
 test('prev wraps around when cyclic', function()
-  local nav = require('sigil.nav')
+  local nav = require('sigils.nav')
   nav.setup({ cyclic = true })
   local bufnr = setup_buffer_with_marks()
 
@@ -85,7 +85,7 @@ test('prev wraps around when cyclic', function()
 end)
 
 test('next does not wrap when cyclic is false', function()
-  local nav = require('sigil.nav')
+  local nav = require('sigils.nav')
   nav.setup({ cyclic = false })
   local bufnr = setup_buffer_with_marks()
 
@@ -99,9 +99,9 @@ test('next does not wrap when cyclic is false', function()
 end)
 
 test('next does nothing when no marks exist', function()
-  local state = require('sigil.state')
+  local state = require('sigils.state')
   state.reset()
-  local nav = require('sigil.nav')
+  local nav = require('sigils.nav')
   nav.setup({ cyclic = true })
 
   local bufnr = vim.api.nvim_create_buf(true, false)
