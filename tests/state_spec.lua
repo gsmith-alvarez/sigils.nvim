@@ -9,7 +9,8 @@ local function test(name, fn)
   end
 end
 
--- Cache tests
+-- === Cache tests (unchanged from V1) ===
+
 test('get_marks returns table for valid buffer', function()
   local state = require('sigils.state')
   state.reset()
@@ -55,31 +56,24 @@ test('invalidate causes rescan on next get_marks', function()
   local bufnr = vim.api.nvim_create_buf(true, false)
   vim.api.nvim_set_current_buf(bufnr)
   vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { 'line 1', 'line 2', 'line 3' })
-
   vim.cmd('delmarks a-z')
-  local marks1 = state.get_marks(bufnr)
-  local count1 = 0
-  for char, _ in pairs(marks1) do
-    if require('sigils.util').is_letter(char) then count1 = count1 + 1 end
-  end
-
   vim.api.nvim_win_set_cursor(0, { 1, 0 })
   vim.cmd('normal! ma')
 
-  -- Without invalidate, cache is stale
-  local marks_stale = state.get_marks(bufnr)
-  local count_stale = 0
-  for char, _ in pairs(marks_stale) do
-    if require('sigils.util').is_letter(char) then count_stale = count_stale + 1 end
-  end
-  assert(count_stale == count1, 'cache should still be stale')
+  local marks1 = state.get_marks(bufnr)
+  assert(marks1['a'] ~= nil, 'expected mark a')
 
-  -- After invalidate, rescan picks up the new mark
-  state.invalidate(bufnr)
+  vim.api.nvim_win_set_cursor(0, { 3, 0 })
+  vim.cmd('normal! mb')
+
   local marks2 = state.get_marks(bufnr)
-  assert(marks2['a'] ~= nil, 'expected mark a after invalidate')
+  assert(marks2['b'] == nil, 'cache should be stale, b should not appear yet')
 
-  vim.cmd('delmarks a')
+  state.invalidate(bufnr)
+  local marks3 = state.get_marks(bufnr)
+  assert(marks3['b'] ~= nil, 'after invalidate, b should appear')
+
+  vim.cmd('delmarks a-z')
   vim.api.nvim_buf_delete(bufnr, { force = true })
 end)
 
@@ -92,77 +86,257 @@ test('clear removes buffer from cache', function()
 
   state.get_marks(bufnr)
   state.clear(bufnr)
-
   local marks = state.get_marks(bufnr)
-  assert(type(marks) == 'table')
+  assert(type(marks) == 'table', 'get_marks should still return a table after clear')
 
   vim.api.nvim_buf_delete(bufnr, { force = true })
 end)
 
--- Annotation tests
-test('set_annotation and get_annotation roundtrip', function()
+-- === Golem tests ===
+
+test('set_golem and get_golem roundtrip', function()
   local state = require('sigils.state')
   state.reset()
-  local bufnr = vim.api.nvim_create_buf(true, false)
-  vim.api.nvim_buf_set_name(bufnr, '/tmp/test_project/foo.lua')
 
-  state.set_annotation('a', bufnr, 'entry point')
-  local text = state.get_annotation('a', bufnr)
-  assert(text == 'entry point', 'expected "entry point", got ' .. tostring(text))
-
-  vim.api.nvim_buf_delete(bufnr, { force = true })
+  state.set_golem('A', { file = 'src/main.lua', line = 10, note = 'entry', symbol = nil, content = 'fn main()' })
+  local g = state.get_golem('A')
+  assert(g ~= nil, 'expected golem A to exist')
+  assert(g.file == 'src/main.lua', 'expected file src/main.lua, got ' .. tostring(g.file))
+  assert(g.line == 10, 'expected line 10, got ' .. tostring(g.line))
+  assert(g.note == 'entry', 'expected note "entry"')
+  assert(g.content == 'fn main()', 'expected content "fn main()"')
 end)
 
-test('get_annotation returns nil when no annotation exists', function()
+test('get_golem returns nil for unset mark', function()
   local state = require('sigils.state')
   state.reset()
-  local bufnr = vim.api.nvim_create_buf(true, false)
-  vim.api.nvim_buf_set_name(bufnr, '/tmp/test_project/bar.lua')
-
-  local text = state.get_annotation('z', bufnr)
-  assert(text == nil, 'expected nil')
-
-  vim.api.nvim_buf_delete(bufnr, { force = true })
+  assert(state.get_golem('Z') == nil, 'expected nil for unset golem')
 end)
 
-test('set_annotation with nil text deletes annotation', function()
+test('delete_golem removes entry', function()
   local state = require('sigils.state')
   state.reset()
-  local bufnr = vim.api.nvim_create_buf(true, false)
-  vim.api.nvim_buf_set_name(bufnr, '/tmp/test_project/baz.lua')
 
-  state.set_annotation('a', bufnr, 'note')
-  state.set_annotation('a', bufnr, nil)
-  local text = state.get_annotation('a', bufnr)
-  assert(text == nil, 'expected nil after delete')
-
-  vim.api.nvim_buf_delete(bufnr, { force = true })
+  state.set_golem('B', { file = 'foo.lua', line = 1 })
+  assert(state.get_golem('B') ~= nil, 'golem B should exist')
+  state.delete_golem('B')
+  assert(state.get_golem('B') == nil, 'golem B should be deleted')
 end)
 
--- Persistence tests
-test('save and load annotations roundtrip', function()
+test('get_all_golems returns full table', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  state.set_golem('A', { file = 'a.lua', line = 1 })
+  state.set_golem('C', { file = 'c.lua', line = 5 })
+
+  local all = state.get_all_golems()
+  assert(all['A'] ~= nil, 'expected golem A')
+  assert(all['C'] ~= nil, 'expected golem C')
+  assert(all['B'] == nil, 'expected no golem B')
+end)
+
+test('save and load golems roundtrip', function()
   local state = require('sigils.state')
   state.reset()
 
   local test_dir = vim.fn.tempname()
-  local persist_file = test_dir .. '/sigils.json'
-
-  local bufnr = vim.api.nvim_create_buf(true, false)
-  vim.api.nvim_buf_set_name(bufnr, test_dir .. '/src/main.lua')
+  local persist_file = test_dir .. '/.nvim/sigils.json'
 
   state.set_path(persist_file)
-  state.set_annotation('a', bufnr, 'main entry')
+  state.set_golem('A', { file = 'src/main.lua', line = 42, note = 'Main Loop', symbol = 'run', content = 'fn main()' })
+  state.set_golem('B', { file = 'lib/util.lua', line = 10, note = nil, symbol = nil, content = 'local M = {}' })
   state.save()
 
   state.reset()
   state.set_path(persist_file)
   state.load()
 
-  local text = state.get_annotation('a', bufnr)
-  assert(text == 'main entry', 'expected "main entry" after reload, got ' .. tostring(text))
+  local a = state.get_golem('A')
+  assert(a ~= nil, 'golem A should survive roundtrip')
+  assert(a.file == 'src/main.lua', 'file mismatch')
+  assert(a.line == 42, 'line mismatch')
+  assert(a.note == 'Main Loop', 'note mismatch')
+  assert(a.symbol == 'run', 'symbol mismatch')
+  assert(a.content == 'fn main()', 'content mismatch')
+
+  local b = state.get_golem('B')
+  assert(b ~= nil, 'golem B should survive roundtrip')
+  assert(b.note == nil, 'B note should be nil')
+
+  vim.fn.delete(test_dir, 'rf')
+end)
+
+test('save creates .nvim directory', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  local test_dir = vim.fn.tempname()
+  local persist_file = test_dir .. '/.nvim/sigils.json'
+
+  state.set_path(persist_file)
+  state.set_golem('A', { file = 'x.lua', line = 1 })
+  state.save()
+
+  assert(vim.fn.isdirectory(test_dir .. '/.nvim') == 1, '.nvim directory should be created')
+
+  vim.fn.delete(test_dir, 'rf')
+end)
+
+test('load handles missing file gracefully', function()
+  local state = require('sigils.state')
+  state.reset()
+  state.set_path('/tmp/nonexistent_dir_12345/sigils.json')
+  state.load() -- should not error
+  assert(state.get_golem('A') == nil, 'no golems after loading missing file')
+end)
+
+test('load handles malformed JSON gracefully', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  local test_dir = vim.fn.tempname()
+  vim.fn.mkdir(test_dir, 'p')
+  local path = test_dir .. '/sigils.json'
+  local f = io.open(path, 'w')
+  f:write('this is not json {{{')
+  f:close()
+
+  state.set_path(path)
+  state.load() -- should not error
+  assert(state.get_golem('A') == nil, 'no golems after loading malformed JSON')
+
+  vim.fn.delete(test_dir, 'rf')
+end)
+
+test('update_golem_from_mark snapshots mark and content', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  local test_root = vim.fn.tempname()
+  vim.fn.mkdir(test_root .. '/src', 'p')
+  state.set_project_root(test_root)
+
+  local filepath = test_root .. '/src/app.lua'
+  local f = io.open(filepath, 'w')
+  f:write('local M = {}\nfunction M.run()\n  print("hi")\nend\nreturn M\n')
+  f:close()
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(filepath))
+  local bufnr = vim.api.nvim_get_current_buf()
+  vim.api.nvim_win_set_cursor(0, { 2, 0 })
+  vim.cmd('normal! mA')
+
+  state.update_golem_from_mark('A', bufnr)
+
+  local g = state.get_golem('A')
+  assert(g ~= nil, 'golem A should exist')
+  assert(g.file == 'src/app.lua', 'expected relative path src/app.lua, got ' .. tostring(g.file))
+  assert(g.line == 2, 'expected line 2, got ' .. tostring(g.line))
+  assert(g.content == 'function M.run()', 'expected content "function M.run()", got ' .. tostring(g.content))
+
+  vim.cmd('delmarks A')
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+  vim.fn.delete(test_root, 'rf')
+end)
+
+test('update_golem_from_mark preserves existing note', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  local test_root = vim.fn.tempname()
+  vim.fn.mkdir(test_root, 'p')
+  state.set_project_root(test_root)
+
+  -- Pre-set a golem with a note
+  state.set_golem('A', { file = 'foo.lua', line = 1, note = 'Important spot', content = 'old content' })
+
+  local filepath = test_root .. '/foo.lua'
+  local f = io.open(filepath, 'w')
+  f:write('new content\nsecond line\n')
+  f:close()
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(filepath))
+  local bufnr = vim.api.nvim_get_current_buf()
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  vim.cmd('normal! mA')
+
+  state.update_golem_from_mark('A', bufnr)
+
+  local g = state.get_golem('A')
+  assert(g.note == 'Important spot', 'note should be preserved, got ' .. tostring(g.note))
+  assert(g.content == 'new content', 'content should be updated')
+
+  vim.cmd('delmarks A')
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+  vim.fn.delete(test_root, 'rf')
+end)
+
+test('restore_golems sets vim marks', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  local test_root = vim.fn.tempname()
+  vim.fn.mkdir(test_root, 'p')
+  state.set_project_root(test_root)
+
+  local filepath = test_root .. '/target.lua'
+  local f = io.open(filepath, 'w')
+  f:write('line 1\nline 2\nline 3\nline 4\nline 5\n')
+  f:close()
+
+  state.set_golem('A', { file = 'target.lua', line = 3, content = 'line 3' })
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(filepath))
+  local bufnr = vim.api.nvim_get_current_buf()
+
+  vim.cmd('delmarks A')
+  state.restore_golems(bufnr)
+
+  local pos = vim.fn.getpos("'A")
+  assert(pos[2] == 3, 'mark A should be on line 3, got ' .. tostring(pos[2]))
+
+  vim.cmd('delmarks A')
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+  vim.fn.delete(test_root, 'rf')
+end)
+
+test('get_annotation returns golem note for A-Z', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  state.set_golem('A', { file = 'x.lua', line = 1, note = 'the entry point' })
+
+  local bufnr = vim.api.nvim_create_buf(true, false)
+  local text = state.get_annotation('A', bufnr)
+  assert(text == 'the entry point', 'expected "the entry point", got ' .. tostring(text))
 
   vim.api.nvim_buf_delete(bufnr, { force = true })
-  vim.fn.delete(test_dir, 'rf')
+end)
+
+test('set_annotation updates golem note for A-Z', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  state.set_golem('A', { file = 'x.lua', line = 1, note = nil })
+
+  local bufnr = vim.api.nvim_create_buf(true, false)
+  state.set_annotation('A', bufnr, 'new note')
+
+  local g = state.get_golem('A')
+  assert(g.note == 'new note', 'expected "new note", got ' .. tostring(g.note))
+
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+end)
+
+test('get_annotation returns nil for volatile a-z marks', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  local bufnr = vim.api.nvim_create_buf(true, false)
+  assert(state.get_annotation('a', bufnr) == nil, 'a-z should return nil by default')
+
+  vim.api.nvim_buf_delete(bufnr, { force = true })
 end)
 
 print('All state tests passed')

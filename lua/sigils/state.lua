@@ -5,22 +5,37 @@ local M = {}
 -- Per-buffer mark cache: { [bufnr] = { marks = {}, dirty = true } }
 local cache = {}
 
--- Persisted marks storage: { ["/abs/path"] = [{ char, line, col, annotation? }, ...] }
-local persisted = {}
+-- Golem storage (A-Z only): { ["A"] = { file, line, note?, symbol?, content? }, ... }
+local golems = {}
 
--- Configured path for persistence file (set by M.set_path)
+-- Project root for relative path computation
+local project_root = nil
+
+-- Configured path for persistence file
 local persist_path = nil
 
 --- Reset all state (for testing)
 function M.reset()
   cache = {}
-  persisted = {}
+  golems = {}
 end
 
---- Set the path for persistent storage (called from setup)
----@param path string absolute path to marks JSON file
+--- Set the path for persistent storage
+---@param path string absolute path to sigils.json
 function M.set_path(path)
   persist_path = path
+end
+
+--- Set the project root for relative path computation
+---@param root string absolute path to project root
+function M.set_project_root(root)
+  project_root = root
+end
+
+--- Get the project root
+---@return string|nil
+function M.get_project_root()
+  return project_root
 end
 
 --- Scan vim for marks in a buffer and return them
@@ -89,58 +104,117 @@ function M.clear(bufnr)
   cache[bufnr] = nil
 end
 
---- Get annotation text for a mark
----@param mark string mark character
----@param bufnr integer
----@return string|nil
-function M.get_annotation(mark, bufnr)
-  local buf_name = vim.api.nvim_buf_get_name(bufnr)
-  if buf_name == '' then return nil end
-  local entries = persisted[buf_name]
-  if not entries then return nil end
-  for _, entry in ipairs(entries) do
-    if entry.char == mark then
-      return entry.annotation
-    end
-  end
-  return nil
+-- === Golem API (A-Z persistence) ===
+
+--- Get a golem entry for a mark character
+---@param char string A-Z mark character
+---@return { file: string, line: integer, note: string|nil, symbol: string|nil, content: string|nil }|nil
+function M.get_golem(char)
+  return golems[char]
 end
 
---- Set annotation text for a mark (nil to delete)
----@param mark string mark character
----@param bufnr integer
----@param text string|nil
-function M.set_annotation(mark, bufnr, text)
+--- Set or update a golem entry
+---@param char string A-Z mark character
+---@param data { file: string, line: integer, note: string|nil, symbol: string|nil, content: string|nil }
+function M.set_golem(char, data)
+  golems[char] = data
+end
+
+--- Delete a golem entry
+---@param char string A-Z mark character
+function M.delete_golem(char)
+  golems[char] = nil
+end
+
+--- Get all golem entries
+---@return table<string, { file: string, line: integer, note: string|nil, symbol: string|nil, content: string|nil }>
+function M.get_all_golems()
+  return golems
+end
+
+--- Build a golem entry from a live A-Z mark in a buffer
+---@param char string A-Z mark character
+---@param bufnr integer buffer where the mark is set
+function M.update_golem_from_mark(char, bufnr)
+  if not project_root then return end
+
   local buf_name = vim.api.nvim_buf_get_name(bufnr)
   if buf_name == '' then return end
 
-  -- Ensure there's a slot for this file
-  if not persisted[buf_name] then
-    M.update_persisted(bufnr)
-  end
+  -- Get mark position
+  local pos = vim.api.nvim_buf_get_mark(bufnr, char)
+  if pos[1] == 0 then return end -- mark not set
 
-  local entries = persisted[buf_name] or {}
-  local found = false
-  for _, entry in ipairs(entries) do
-    if entry.char == mark then
-      entry.annotation = text
-      found = true
-      break
-    end
-  end
+  local rel_path = util.relative_path(buf_name, project_root)
+  local content = util.get_line_content(bufnr, pos[1])
 
-  -- If the mark isn't in persisted yet, add an entry
-  if not found and text ~= nil then
-    local pos = vim.api.nvim_buf_get_mark(bufnr, mark)
-    local line = pos[1] ~= 0 and pos[1] or 0
-    local col = pos[1] ~= 0 and pos[2] or 0
-    table.insert(entries, { char = mark, line = line, col = col, annotation = text })
-  end
+  -- Preserve existing note and symbol if golem already exists
+  local existing = golems[char]
+  local note = existing and existing.note or nil
+  local symbol = existing and existing.symbol or nil
 
-  persisted[buf_name] = entries
+  golems[char] = {
+    file = rel_path,
+    line = pos[1],
+    note = note,
+    symbol = symbol,
+    content = content,
+  }
 end
 
---- Save all persisted marks to disk as JSON
+--- Restore golem marks into a buffer if its file matches any golem
+---@param bufnr integer
+function M.restore_golems(bufnr)
+  if not project_root then return end
+
+  local buf_name = vim.api.nvim_buf_get_name(bufnr)
+  if buf_name == '' then return end
+
+  local rel_path = util.relative_path(buf_name, project_root)
+  local line_count = vim.api.nvim_buf_line_count(bufnr)
+
+  for char, golem in pairs(golems) do
+    if golem.file == rel_path then
+      local target_line = math.min(golem.line, line_count)
+      if target_line >= 1 then
+        pcall(vim.fn.setpos, "'" .. char, { bufnr, target_line, 0, 0 })
+      end
+    end
+  end
+end
+
+-- === Annotation API (bridges both golem and volatile marks) ===
+
+--- Get annotation for a mark
+---@param mark string mark character
+---@param bufnr integer (unused for A-Z, kept for API compat)
+---@return string|nil
+function M.get_annotation(mark, bufnr)
+  if util.is_upper(mark) then
+    local g = golems[mark]
+    return g and g.note or nil
+  end
+  -- a-z marks: no persistent annotations in V2
+  return nil
+end
+
+--- Set annotation for a mark
+---@param mark string mark character
+---@param bufnr integer (unused for A-Z, kept for API compat)
+---@param text string|nil
+function M.set_annotation(mark, bufnr, text)
+  if util.is_upper(mark) then
+    local g = golems[mark]
+    if g then
+      g.note = text
+    end
+  end
+  -- a-z marks: no persistent annotations in V2
+end
+
+-- === Persistence ===
+
+--- Save golems to disk as JSON
 ---@param path string|nil override path (defaults to persist_path)
 function M.save(path)
   path = path or persist_path
@@ -149,7 +223,7 @@ function M.save(path)
   local dir = vim.fn.fnamemodify(path, ':h')
   vim.fn.mkdir(dir, 'p')
 
-  local ok, json = pcall(vim.json.encode, persisted)
+  local ok, json = pcall(vim.json.encode, golems)
   if not ok then return end
 
   local f = io.open(path, 'w')
@@ -159,7 +233,7 @@ function M.save(path)
   end
 end
 
---- Load marks from disk
+--- Load golems from disk
 ---@param path string|nil override path (defaults to persist_path)
 function M.load(path)
   path = path or persist_path
@@ -169,84 +243,19 @@ function M.load(path)
   if not f then return end
   local content = f:read('*a')
   f:close()
+
   if content and content ~= '' then
     local ok, data = pcall(vim.json.decode, content)
     if ok and type(data) == 'table' then
-      persisted = data
-    end
-  end
-end
-
---- Snapshot current live marks (with annotations) for a buffer into persisted table
----@param bufnr integer
-function M.update_persisted(bufnr)
-  local buf_name = vim.api.nvim_buf_get_name(bufnr)
-  if buf_name == '' then return end
-
-  -- Build a lookup of existing annotations for this file
-  local ann_by_char = {}
-  if persisted[buf_name] then
-    for _, entry in ipairs(persisted[buf_name]) do
-      if entry.annotation then
-        ann_by_char[entry.char] = entry.annotation
+      -- Validate schema: keys should be single uppercase chars
+      -- If keys are file paths (V1 format), ignore
+      for key, _ in pairs(data) do
+        if type(key) == 'string' and #key == 1 and util.is_upper(key) then
+          golems[key] = data[key]
+        end
       end
     end
   end
-
-  -- Read live marks
-  local marks = M.get_marks(bufnr)
-  local entries = {}
-  for char, data in pairs(marks) do
-    if util.is_lower(char) or util.is_upper(char) then
-      local entry = { char = char, line = data.line, col = data.col }
-      if ann_by_char[char] then
-        entry.annotation = ann_by_char[char]
-      end
-      table.insert(entries, entry)
-    end
-  end
-
-  -- Sort by line for human-readability of the JSON
-  table.sort(entries, function(a, b) return a.line < b.line end)
-
-  if #entries > 0 then
-    persisted[buf_name] = entries
-  else
-    persisted[buf_name] = nil
-  end
-end
-
---- Restore persisted marks for a buffer (called on BufReadPost)
----@param bufnr integer
-function M.restore(bufnr)
-  local buf_name = vim.api.nvim_buf_get_name(bufnr)
-  if buf_name == '' then return end
-
-  local entries = persisted[buf_name]
-  if not entries then return end
-
-  local line_count = vim.api.nvim_buf_line_count(bufnr)
-
-  for _, entry in ipairs(entries) do
-    -- Clamp to current line count to avoid out-of-range errors
-    if entry.line >= 1 and entry.line <= line_count then
-      if util.is_lower(entry.char) then
-        pcall(vim.api.nvim_buf_set_mark, bufnr, entry.char, entry.line, entry.col, {})
-      elseif util.is_upper(entry.char) then
-        -- Global marks must use setpos
-        pcall(vim.fn.setpos, "'" .. entry.char, { bufnr, entry.line, entry.col + 1, 0 })
-      end
-    end
-  end
-
-  -- Force rescan on next get_marks
-  cache[bufnr] = nil
-end
-
---- Get the raw persisted table (for picker use)
----@return table
-function M.get_annotations()
-  return persisted
 end
 
 return M
