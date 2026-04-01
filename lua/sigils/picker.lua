@@ -171,7 +171,7 @@ function M.marks(opts)
         if item and item.item then
           local m = item.item
           if util.is_lower(m.mark) or util.is_upper(m.mark) then
-            vim.cmd('delmarks ' .. m.mark)
+            vim.fn.setpos("'" .. m.mark, {0, 0, 0, 0})
             if util.is_upper(m.mark) then
               state.delete_golem(m.mark)
               state.save()
