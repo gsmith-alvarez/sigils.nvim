@@ -166,6 +166,7 @@ end
 ---@param bufnr integer
 function M.restore_golems(bufnr)
   if not project_root then return end
+  if not vim.api.nvim_buf_is_valid(bufnr) then return end
 
   local buf_name = vim.api.nvim_buf_get_name(bufnr)
   if buf_name == '' then return end
