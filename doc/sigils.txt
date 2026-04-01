@@ -1,0 +1,96 @@
+*sigils.txt*          For Neovim >= 0.12.0         Last change: 2026 April 01
+
+==============================================================================
+Table of Contents                                        *sigils-table-of-contents*
+
+  - Overview                                                    |sigils-overview|
+  - Setup                                                       |sigils-setup|
+  - Usage                                                       |sigils-usage|
+  - API                                                         |sigils-api|
+  - Keymaps                                                     |sigils-keymaps|
+
+sigils.nvim manages Neovim marks with a split model:
+
+- lowercase `a-z` marks stay native and volatile
+- uppercase `A-Z` marks become project-scoped sigils
+- sigils persist to `<git_root>/.nvim/sigils.json`
+- stale sigils are detected from stored content snapshots
+- the quote router can intercept uppercase jumps and restore sigils on read
+
+
+OVERVIEW                                                     *sigils-overview*
+
+sigils.nvim is a lightweight mark manager for Neovim 0.12+.
+It keeps normal Vim mark behavior for local marks, while giving uppercase marks
+project-level persistence, annotations, and stale detection.
+
+
+SETUP                                                         *sigils-setup*
+
+Install with your plugin manager and call:
+
+>lua
+  require('sigils').setup({
+    keymaps = true,
+    router = { enabled = true },
+  })
+<
+
+Disable default mappings with `keymaps = false`.
+
+
+USAGE                                                         *sigils-usage*
+
+Common workflows:
+
+- `set_next()` places the next available lowercase mark
+- `toggle()` adds or removes a lowercase mark on the current line
+- `pick()` opens the snacks picker for buffer, project, or all marks
+- `rebake()` refreshes a stale uppercase sigil from the current cursor position
+
+Uppercase marks are restored automatically when their files are read back into
+Neovim. Use the quote router with `'A` through `'Z` to jump through the sigil
+path and get stale warnings when content has changed.
+
+The picker presents a collection-style list with counts, badges, and actions for
+jump, delete, annotate, and rebake.
+
+
+API                                                             *sigils-api*
+
+- `sigils.set(char?)`
+- `sigils.set_next()`
+- `sigils.toggle()`
+- `sigils.delete(char)`
+- `sigils.delete_line()`
+- `sigils.delete_buf()`
+- `sigils.next()`
+- `sigils.prev()`
+- `sigils.annotate(char?)`
+- `sigils.pick(opts?)`
+- `sigils.preview()`
+- `sigils.refresh()`
+- `sigils.toggle_signs()`
+- `sigils.rebake()`
+
+
+KEYMAPS                                                       *sigils-keymaps*
+
+Default mappings from `require('sigils').setup({ keymaps = ... })`:
+
+- `<leader>ms` set next available mark
+- `<leader>mt` toggle mark at cursor
+- `<leader>ma` annotate mark at cursor
+- `<leader>md` delete marks on line
+- `<leader>mD` delete all marks in buffer
+- `<leader>m]` next mark
+- `<leader>m[` previous mark
+- `<leader>mm` pick all marks
+- `<leader>mM` pick buffer marks
+- `<leader>mP` preview mark
+- `<leader>mS` toggle sign column display
+- `<leader>mr` rebake stale sigil at cursor
+
+For more detail, see `README.md`.
+
+vim:tw=78:ts=8:noet:ft=help:norl:

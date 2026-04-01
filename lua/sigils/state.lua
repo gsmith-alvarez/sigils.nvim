@@ -5,8 +5,8 @@ local M = {}
 -- Per-buffer mark cache: { [bufnr] = { marks = {}, dirty = true } }
 local cache = {}
 
--- Golem storage (A-Z only): { ["A"] = { file, line, note?, symbol?, content? }, ... }
-local golems = {}
+-- Sigil storage (A-Z only): { ["A"] = { file, line, note?, symbol?, content? }, ... }
+local sigils = {}
 
 -- Project root for relative path computation
 local project_root = nil
@@ -17,7 +17,7 @@ local persist_path = nil
 --- Reset all state (for testing)
 function M.reset()
   cache = {}
-  golems = {}
+  sigils = {}
 end
 
 --- Set the path for persistent storage
@@ -104,38 +104,38 @@ function M.clear(bufnr)
   cache[bufnr] = nil
 end
 
--- === Golem API (A-Z persistence) ===
+-- === Sigil API (A-Z persistence) ===
 
---- Get a golem entry for a mark character
+--- Get a sigil entry for a mark character
 ---@param char string A-Z mark character
 ---@return { file: string, line: integer, note: string|nil, symbol: string|nil, content: string|nil }|nil
-function M.get_golem(char)
-  return golems[char]
+function M.get_sigil(char)
+  return sigils[char]
 end
 
---- Set or update a golem entry
+--- Set or update a sigil entry
 ---@param char string A-Z mark character
 ---@param data { file: string, line: integer, note: string|nil, symbol: string|nil, content: string|nil }
-function M.set_golem(char, data)
-  golems[char] = data
+function M.set_sigil(char, data)
+  sigils[char] = data
 end
 
---- Delete a golem entry
+--- Delete a sigil entry
 ---@param char string A-Z mark character
-function M.delete_golem(char)
-  golems[char] = nil
+function M.delete_sigil(char)
+  sigils[char] = nil
 end
 
---- Get all golem entries
+--- Get all sigil entries
 ---@return table<string, { file: string, line: integer, note: string|nil, symbol: string|nil, content: string|nil }>
-function M.get_all_golems()
-  return golems
+function M.get_all_sigils()
+  return sigils
 end
 
---- Build a golem entry from a live A-Z mark in a buffer
+--- Build a sigil entry from a live A-Z mark in a buffer
 ---@param char string A-Z mark character
 ---@param bufnr integer buffer where the mark is set
-function M.update_golem_from_mark(char, bufnr)
+function M.update_sigil_from_mark(char, bufnr)
   if not project_root then return end
 
   local buf_name = vim.api.nvim_buf_get_name(bufnr)
@@ -148,12 +148,12 @@ function M.update_golem_from_mark(char, bufnr)
   local rel_path = util.relative_path(buf_name, project_root)
   local content = util.get_line_content(bufnr, pos[1])
 
-  -- Preserve existing note and symbol if golem already exists
-  local existing = golems[char]
+  -- Preserve existing note and symbol if sigil already exists
+  local existing = sigils[char]
   local note = existing and existing.note or nil
   local symbol = existing and existing.symbol or nil
 
-  golems[char] = {
+  sigils[char] = {
     file = rel_path,
     line = pos[1],
     note = note,
@@ -166,18 +166,18 @@ function M.update_golem_from_mark(char, bufnr)
   if ok_aerial and aerial_mod.is_available() then
     local sym = aerial_mod.get_symbol(bufnr, pos[1])
     if sym then
-      golems[char].symbol = sym
+      sigils[char].symbol = sym
       -- Default note to symbol name if no note exists
-      if not golems[char].note then
-        golems[char].note = sym
+      if not sigils[char].note then
+        sigils[char].note = sym
       end
     end
   end
 end
 
---- Restore golem marks into a buffer if its file matches any golem
+--- Restore sigil marks into a buffer if its file matches any sigil
 ---@param bufnr integer
-function M.restore_golems(bufnr)
+function M.restore_sigils(bufnr)
   if not project_root then return end
   if not vim.api.nvim_buf_is_valid(bufnr) then return end
 
@@ -187,9 +187,9 @@ function M.restore_golems(bufnr)
   local rel_path = util.relative_path(buf_name, project_root)
   local line_count = vim.api.nvim_buf_line_count(bufnr)
 
-  for char, golem in pairs(golems) do
-    if golem.file == rel_path then
-      local target_line = math.min(golem.line, line_count)
+  for char, sigil in pairs(sigils) do
+    if sigil.file == rel_path then
+      local target_line = math.min(sigil.line, line_count)
       if target_line >= 1 then
         pcall(vim.fn.setpos, "'" .. char, { bufnr, target_line, 0, 0 })
       end
@@ -197,7 +197,7 @@ function M.restore_golems(bufnr)
   end
 end
 
--- === Annotation API (bridges both golem and volatile marks) ===
+-- === Annotation API (bridges both sigil and volatile marks) ===
 
 --- Get annotation for a mark
 ---@param mark string mark character
@@ -205,7 +205,7 @@ end
 ---@return string|nil
 function M.get_annotation(mark, bufnr)
   if util.is_upper(mark) then
-    local g = golems[mark]
+    local g = sigils[mark]
     return g and g.note or nil
   end
   -- a-z marks: no persistent annotations in V2
@@ -218,7 +218,7 @@ end
 ---@param text string|nil
 function M.set_annotation(mark, bufnr, text)
   if util.is_upper(mark) then
-    local g = golems[mark]
+    local g = sigils[mark]
     if g then
       g.note = text
     end
@@ -228,7 +228,7 @@ end
 
 -- === Persistence ===
 
---- Save golems to disk as JSON
+--- Save sigils to disk as JSON
 ---@param path string|nil override path (defaults to persist_path)
 function M.save(path)
   path = path or persist_path
@@ -237,7 +237,7 @@ function M.save(path)
   local dir = vim.fn.fnamemodify(path, ':h')
   vim.fn.mkdir(dir, 'p')
 
-  local ok, json = pcall(vim.json.encode, golems)
+  local ok, json = pcall(vim.json.encode, sigils)
   if not ok then return end
 
   local f = io.open(path, 'w')
@@ -247,7 +247,7 @@ function M.save(path)
   end
 end
 
---- Load golems from disk
+--- Load sigils from disk
 ---@param path string|nil override path (defaults to persist_path)
 function M.load(path)
   path = path or persist_path
@@ -265,7 +265,7 @@ function M.load(path)
       -- If keys are file paths (V1 format), ignore
       for key, _ in pairs(data) do
         if type(key) == 'string' and #key == 1 and util.is_upper(key) then
-          golems[key] = data[key]
+          sigils[key] = data[key]
         end
       end
     end

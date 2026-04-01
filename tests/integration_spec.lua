@@ -98,7 +98,7 @@ test('full lifecycle: setup, set a-z, navigate, signs', function()
   vim.api.nvim_buf_delete(bufnr, { force = true })
 end)
 
-test('golem lifecycle: set A-Z mark, persist, reload, restore', function()
+test('sigil lifecycle: set A-Z mark, persist, reload, restore', function()
   local test_root = vim.fn.tempname()
   vim.fn.mkdir(test_root, 'p')
   local persist_file = test_root .. '/.nvim/sigils.json'
@@ -131,13 +131,13 @@ test('golem lifecycle: set A-Z mark, persist, reload, restore', function()
   vim.api.nvim_win_set_cursor(0, { 2, 0 })
   vim.cmd('normal! mA')
 
-  -- Update and save golem
-  state.update_golem_from_mark('A', bufnr)
+  -- Update and save sigil
+  state.update_sigil_from_mark('A', bufnr)
   state.save()
 
-  -- Verify golem
-  local g = state.get_golem('A')
-  assert(g ~= nil, 'golem A should exist')
+  -- Verify sigil
+  local g = state.get_sigil('A')
+  assert(g ~= nil, 'sigil A should exist')
   assert(g.file == 'main.lua', 'expected relative path main.lua, got ' .. tostring(g.file))
   assert(g.line == 2, 'expected line 2')
   assert(g.content == 'function M.setup()', 'expected content match')
@@ -149,14 +149,14 @@ test('golem lifecycle: set A-Z mark, persist, reload, restore', function()
   state.set_project_root(test_root)
   state.load()
 
-  -- Verify golem survived
-  g = state.get_golem('A')
-  assert(g ~= nil, 'golem A should survive reload')
+  -- Verify sigil survived
+  g = state.get_sigil('A')
+  assert(g ~= nil, 'sigil A should survive reload')
   assert(g.file == 'main.lua', 'file should survive')
   assert(g.content == 'function M.setup()', 'content should survive')
 
   -- Restore into buffer
-  state.restore_golems(bufnr)
+  state.restore_sigils(bufnr)
   local pos = vim.fn.getpos("'A")
   assert(pos[2] == 2, 'restored mark A should be on line 2, got ' .. tostring(pos[2]))
 
@@ -182,9 +182,9 @@ test('smart_jump detects stale mark and reports it', function()
   vim.cmd('edit ' .. vim.fn.fnameescape(filepath))
   local bufnr = vim.api.nvim_get_current_buf()
 
-  -- Golem stored with old content
-  state.set_golem('D', { file = 'drift.lua', line = 1, content = 'original first line' })
-  state.restore_golems(bufnr)
+  -- Sigil stored with old content
+  state.set_sigil('D', { file = 'drift.lua', line = 1, content = 'original first line' })
+  state.restore_sigils(bufnr)
 
   local result = nav.smart_jump('D')
   assert(result.jumped == true, 'should have jumped')

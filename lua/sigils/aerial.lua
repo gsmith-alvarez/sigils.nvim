@@ -29,7 +29,7 @@ function M.overlay_marks(state_mod)
   if not M.is_available() then return end
 
   local ns = vim.api.nvim_create_namespace('sigils_aerial')
-  local golems = state_mod.get_all_golems()
+  local sigils = state_mod.get_all_sigils()
 
   for _, win in ipairs(vim.api.nvim_list_wins()) do
     local buf = vim.api.nvim_win_get_buf(win)
@@ -40,9 +40,9 @@ function M.overlay_marks(state_mod)
       local line_count = vim.api.nvim_buf_line_count(buf)
       for i = 0, line_count - 1 do
         local line_text = (vim.api.nvim_buf_get_lines(buf, i, i + 1, false)[1] or '')
-        for char, golem in pairs(golems) do
-          if golem.symbol and line_text:match(vim.pesc(golem.symbol)) then
-            local display = '[' .. char .. '] ' .. (golem.note or golem.symbol)
+        for char, sigil in pairs(sigils) do
+          if sigil.symbol and line_text:match(vim.pesc(sigil.symbol)) then
+            local display = '[' .. char .. '] ' .. (sigil.note or sigil.symbol)
             pcall(vim.api.nvim_buf_set_extmark, buf, ns, i, 0, {
               virt_text = { { display, 'MarkSignUpperHL' } },
               virt_text_pos = 'eol',

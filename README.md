@@ -1,7 +1,10 @@
 # sigils.nvim
 
-Personal marks plugin for Neovim 0.12+. Event-driven sign rendering, mark annotations,
-and optional snacks.nvim picker integration.
+Personal marks plugin for Neovim 0.12+. Lowercase `a-z` marks stay native and
+volatile, while uppercase `A-Z` marks become project-scoped "sigils" that
+persist to `<git_root>/.nvim/sigils.json`. The plugin adds sign rendering, stale
+detection, smart mark routing, annotations, and optional snacks.nvim picker
+integration.
 
 ## Installation
 
@@ -22,6 +25,9 @@ require('sigils').setup({
   cyclic = true,
   notify = true,
   auto_annotate = false,
+  router = {
+    enabled = true,
+  },
   signs = {
     enabled = true,
     lower   = { text = '', hl = 'MarkSignHL',         priority = 12 },
@@ -42,6 +48,7 @@ require('sigils').setup({
     pick_buf     = { '<leader>mM', 'Pick buffer marks' },
     preview      = { '<leader>mP', 'Preview mark' },
     toggle_signs = { '<leader>mS', 'Toggle sign column display' },
+    rebake       = { '<leader>mr', 'Rebake stale sigil at cursor' },
   },
 })
 ```
@@ -65,6 +72,7 @@ Set `keymaps = false` to disable all default keymaps.
 | `sigils.preview()` | Preview mark in float |
 | `sigils.refresh()` | Force refresh signs |
 | `sigils.toggle_signs()` | Toggle sign display |
+| `sigils.rebake()` | Re-snapshot an uppercase sigil at the cursor |
 
 ## Keymaps
 
@@ -81,13 +89,44 @@ Set `keymaps = false` to disable all default keymaps.
 | `<leader>mM` | Pick buffer marks |
 | `<leader>mP` | Preview mark |
 | `<leader>mS` | Toggle sign display |
+| `<leader>mr` | Rebake stale sigil at cursor |
+
+## Sigils
+
+Uppercase marks are persisted per project as sigils. Each sigil stores its file
+path relative to the project root, the line number, the optional note, the
+optional symbol context, and a content snapshot for stale detection.
+
+- Storage: `<git_root>/.nvim/sigils.json`
+- Restore: sigils are restored when files are read back into Neovim
+- Smart routing: typing `'A` through `'Z` uses the sigil-aware jump path
+
+Lowercase marks remain native Vim marks and are not persisted by sigils.
 
 ## Annotations
 
-Attach text notes to any named mark, stored per-project as JSON.
+Attach text notes to any uppercase sigil. Notes are stored alongside the sigil
+entry in the project JSON file.
 
-- Project-local: `<git_root>/.nvim/mark_annotations.json`
-- Fallback: `vim.fn.stdpath("data")/marks/` for non-project files
+- Project-local: `<git_root>/.nvim/sigils.json`
+- Non-project files fall back to the resolved project root or current working
+  directory when no git root is available.
+
+## Smart router
+
+The router intercepts uppercase mark jumps and sends them through sigils'
+project-aware lookup so stale entries can be detected before jump time. Lowercase
+marks continue to use native Vim behavior.
+
+Use `sigils.rebake()` to refresh an uppercase sigil from the current cursor
+position when the stored line has drifted.
+
+## Picker
+
+The picker shows a collection-style overview with mark badges, counts, and
+status flags. Uppercase sigils are labeled with their persistence and stale
+state, and picker actions let you jump, delete, annotate, or rebake directly
+from the list.
 
 ## Dependencies
 

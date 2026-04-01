@@ -34,7 +34,7 @@ local defaults = {
         pick_buf = { '<leader>mM', 'Pick buffer marks' },
         preview = { '<leader>mP', 'Preview mark' },
         toggle_signs = { '<leader>mS', 'Toggle sign column display' },
-        rebake = { '<leader>mr', 'Re-bake stale mark at cursor' },
+        rebake = { '<leader>mr', 'Rebake stale sigil at cursor' },
     },
     persist = {
         path = nil, -- auto: <git_root>/.nvim/sigils.json
@@ -130,7 +130,7 @@ local function setup_keymaps(km)
             if util.is_upper(char) then
                 local result = nav.smart_jump(char)
                 if result.stale then
-                    notify("Mark '" .. char .. "' is stale. Use rebake to update.", vim.log.levels.WARN)
+                    notify("Sigil '" .. char .. "' is stale. Use rebake to update.", vim.log.levels.WARN)
                 end
             else
                 vim.api.nvim_feedkeys("'" .. char, 'n', false)
@@ -156,7 +156,7 @@ local function setup_autocmds()
         group = augroup,
         callback = function(args)
             vim.schedule(function()
-                state.restore_golems(args.buf)
+                state.restore_sigils(args.buf)
                 signs.refresh(args.buf)
             end)
         end,
@@ -169,7 +169,7 @@ local function setup_autocmds()
             state.invalidate(bufnr)
             vim.schedule(function()
                 signs.refresh(bufnr)
-                -- Update any A-Z golems pointing to this buffer
+                -- Update any A-Z sigils pointing to this buffer
                 local buf_name = vim.api.nvim_buf_get_name(bufnr)
                 if buf_name ~= '' then
                     for _, entry in ipairs(vim.fn.getmarklist()) do
@@ -177,7 +177,7 @@ local function setup_autocmds()
                         if util.is_upper(char) then
                             local mark_file = vim.fn.fnamemodify(entry.file, ':p')
                             if mark_file == buf_name then
-                                state.update_golem_from_mark(char, bufnr)
+                                state.update_sigil_from_mark(char, bufnr)
                             end
                         end
                     end
@@ -212,7 +212,7 @@ local function setup_autocmds()
                             if util.is_upper(char) then
                                 local mark_file = vim.fn.fnamemodify(entry.file, ':p')
                                 if mark_file == buf_name then
-                                    state.update_golem_from_mark(char, bufnr)
+                                    state.update_sigil_from_mark(char, bufnr)
                                 end
                             end
                         end
@@ -229,20 +229,28 @@ end
 function M.set(char)
     if char then
         vim.cmd('normal! m' .. char)
-        notify('Mark `' .. char .. '` set')
+        if util.is_upper(char) then
+            notify('Sigil set `' .. char .. '`')
+        else
+            notify('Mark `' .. char .. '` set')
+        end
         if util.is_upper(char) then
             local bufnr = vim.api.nvim_get_current_buf()
-            state.update_golem_from_mark(char, bufnr)
+            state.update_sigil_from_mark(char, bufnr)
             state.save()
         end
     else
         vim.ui.input({ prompt = 'Mark: ' }, function(input)
             if input and #input == 1 and util.is_letter(input) then
                 vim.cmd('normal! m' .. input)
-                notify('Mark `' .. input .. '` set')
+                if util.is_upper(input) then
+                    notify('Sigil set `' .. input .. '`')
+                else
+                    notify('Mark `' .. input .. '` set')
+                end
                 if util.is_upper(input) then
                     local bufnr = vim.api.nvim_get_current_buf()
-                    state.update_golem_from_mark(input, bufnr)
+                    state.update_sigil_from_mark(input, bufnr)
                     state.save()
                 end
             end
@@ -309,7 +317,7 @@ function M.delete(char)
     local bufnr = vim.api.nvim_get_current_buf()
     vim.cmd('delmarks ' .. char)
     if util.is_upper(char) then
-        state.delete_golem(char)
+        state.delete_sigil(char)
         state.save()
     end
     state.invalidate(bufnr)
@@ -326,7 +334,7 @@ function M.delete_line()
         if util.is_letter(char) and data.line == cur_line then
             vim.cmd('delmarks ' .. char)
             if util.is_upper(char) then
-                state.delete_golem(char)
+                state.delete_sigil(char)
             end
         end
     end
@@ -455,14 +463,14 @@ function M.toggle_signs()
 end
 
 function M.rebake()
-    vim.ui.input({ prompt = 'Mark to re-bake: ' }, function(input)
+    vim.ui.input({ prompt = 'Sigil to rebake: ' }, function(input)
         if input and #input == 1 and util.is_upper(input) then
             local bufnr = vim.api.nvim_get_current_buf()
             vim.cmd('normal! m' .. input)
-            state.update_golem_from_mark(input, bufnr)
+            state.update_sigil_from_mark(input, bufnr)
             state.save()
             signs.refresh(bufnr)
-            notify('Mark `' .. input .. '` re-baked')
+            notify('Sigil `' .. input .. '` rebaked')
         end
     end)
 end

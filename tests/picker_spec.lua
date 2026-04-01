@@ -50,7 +50,7 @@ test('build_items includes annotation when present', function()
   local picker = require('sigils.picker')
   state.reset()
 
-  state.set_golem('A', { file = 'bar.lua', line = 1, note = 'entry point', content = 'function main()' })
+  state.set_sigil('A', { file = 'bar.lua', line = 1, note = 'entry point', content = 'function main()' })
 
   local items = picker.build_items({ scope = 'all' })
 
@@ -79,12 +79,12 @@ test('marks function warns when snacks not available', function()
   vim.notify = orig_notify
 end)
 
-test('build_items includes golem marks', function()
+test('build_items includes sigil marks', function()
   local state = require('sigils.state')
   local picker = require('sigils.picker')
   state.reset()
 
-  state.set_golem('A', { file = 'src/main.lua', line = 5, note = 'entry', content = 'fn main()' })
+  state.set_sigil('A', { file = 'src/main.lua', line = 5, note = 'entry', content = 'fn main()' })
 
   local items = picker.build_items({ scope = 'all' })
   local found = false
@@ -96,10 +96,10 @@ test('build_items includes golem marks', function()
       assert(item.file == 'src/main.lua', 'expected relative file path')
     end
   end
-  assert(found, 'expected to find golem A in items')
+  assert(found, 'expected to find sigil A in items')
 end)
 
-test('build_items detects stale golem', function()
+test('build_items detects stale sigil', function()
   local state = require('sigils.state')
   local picker = require('sigils.picker')
   state.reset()
@@ -110,7 +110,7 @@ test('build_items detects stale golem', function()
   vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { 'changed line', 'second' })
 
   state.set_project_root('/tmp/test_stale')
-  state.set_golem('A', { file = 'app.lua', line = 1, content = 'original line' })
+  state.set_sigil('A', { file = 'app.lua', line = 1, content = 'original line' })
 
   local items = picker.build_items({ scope = 'all' })
   local found = false
@@ -120,7 +120,7 @@ test('build_items detects stale golem', function()
       assert(item.stale == true, 'expected stale=true since content changed')
     end
   end
-  assert(found, 'expected to find golem A')
+  assert(found, 'expected to find sigil A')
 
   vim.api.nvim_buf_delete(bufnr, { force = true })
 end)
