@@ -339,4 +339,52 @@ test('get_annotation returns nil for volatile a-z marks', function()
   vim.api.nvim_buf_delete(bufnr, { force = true })
 end)
 
+test('content field survives save/load roundtrip', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  local test_dir = vim.fn.tempname()
+  local persist_file = test_dir .. '/.nvim/sigils.json'
+
+  state.set_path(persist_file)
+  state.set_golem('A', { file = 'x.lua', line = 1, content = 'fn main() {' })
+  state.save()
+
+  state.reset()
+  state.set_path(persist_file)
+  state.load()
+
+  local g = state.get_golem('A')
+  assert(g.content == 'fn main() {', 'content should survive roundtrip')
+
+  vim.fn.delete(test_dir, 'rf')
+end)
+
+test('update_golem_from_mark sets symbol to nil when aerial unavailable', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  local test_root = vim.fn.tempname()
+  vim.fn.mkdir(test_root, 'p')
+  state.set_project_root(test_root)
+
+  local filepath = test_root .. '/nosymbol.lua'
+  local f = io.open(filepath, 'w')
+  f:write('local x = 1\n')
+  f:close()
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(filepath))
+  local bufnr = vim.api.nvim_get_current_buf()
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  vim.cmd('normal! mA')
+
+  state.update_golem_from_mark('A', bufnr)
+  local g = state.get_golem('A')
+  assert(g.symbol == nil, 'symbol should be nil without aerial')
+
+  vim.cmd('delmarks A')
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+  vim.fn.delete(test_root, 'rf')
+end)
+
 print('All state tests passed')
