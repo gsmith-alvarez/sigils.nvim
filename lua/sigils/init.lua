@@ -186,6 +186,19 @@ local function setup_autocmds()
         end,
     })
 
+    vim.api.nvim_create_autocmd('FileType', {
+        group = augroup,
+        pattern = 'aerial',
+        callback = function()
+            local ok_aerial, aerial_mod = pcall(require, 'sigils.aerial')
+            if ok_aerial then
+                vim.schedule(function()
+                    aerial_mod.overlay_marks(state)
+                end)
+            end
+        end,
+    })
+
     vim.api.nvim_create_autocmd('VimLeavePre', {
         group = augroup,
         callback = function()

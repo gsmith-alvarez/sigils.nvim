@@ -160,6 +160,19 @@ function M.update_golem_from_mark(char, bufnr)
     symbol = symbol,
     content = content,
   }
+
+  -- Query aerial for symbol context (graceful if not available)
+  local ok_aerial, aerial_mod = pcall(require, 'sigils.aerial')
+  if ok_aerial and aerial_mod.is_available() then
+    local sym = aerial_mod.get_symbol(bufnr, pos[1])
+    if sym then
+      golems[char].symbol = sym
+      -- Default note to symbol name if no note exists
+      if not golems[char].note then
+        golems[char].note = sym
+      end
+    end
+  end
 end
 
 --- Restore golem marks into a buffer if its file matches any golem
