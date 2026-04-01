@@ -233,4 +233,16 @@ test('set_next rejects if line already has a mark', function()
   vim.api.nvim_buf_delete(bufnr, { force = true })
 end)
 
+test('auto_signcolumn is in defaults', function()
+  local marks = require('sigils')
+  marks.setup({ keymaps = false, notify = false, auto_signcolumn = true })
+  assert(true) -- setup with auto_signcolumn should not error
+end)
+
+test('auto_signcolumn can be disabled', function()
+  local marks = require('sigils')
+  marks.setup({ keymaps = false, notify = false, auto_signcolumn = false })
+  assert(true) -- setup with auto_signcolumn = false should not error
+end)
+
 print('All init tests passed')

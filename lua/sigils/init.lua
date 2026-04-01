@@ -42,6 +42,7 @@ local defaults = {
     router = {
         enabled = true,
     },
+    auto_signcolumn = true,
 }
 
 local function notify(msg, level)
@@ -476,6 +477,17 @@ function M.setup(opts)
     nav.setup(config)
 
     setup_highlights()
+
+    -- Auto-detect git gutter and adjust sign column if needed
+    if config.auto_signcolumn then
+        local has_gitsigns = pcall(require, 'gitsigns')
+        local has_signify = vim.fn.exists(':SignifyToggle') == 2
+        local has_gitgutter = vim.fn.exists(':GitGutterToggle') == 2
+
+        if has_gitsigns or has_signify or has_gitgutter then
+            vim.opt.signcolumn = 'yes:2'
+        end
+    end
 
     -- Detect project root
     local root = util.git_root(0) or vim.fn.getcwd()
