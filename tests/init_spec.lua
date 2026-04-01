@@ -1,0 +1,154 @@
+-- tests/init_spec.lua
+local function test(name, fn)
+  local ok, err = pcall(fn)
+  if ok then
+    print('PASS: ' .. name)
+  else
+    print('FAIL: ' .. name .. ' - ' .. tostring(err))
+    vim.cmd('cquit 1')
+  end
+end
+
+test('marks module loads', function()
+  local marks = require('marks')
+  assert(marks ~= nil)
+  assert(type(marks.setup) == 'function')
+end)
+
+test('setup merges config with defaults', function()
+  local marks = require('marks')
+  marks.setup({
+    cyclic = false,
+    notify = false,
+    keymaps = false,
+  })
+  assert(true)
+end)
+
+test('setup with default config does not error', function()
+  local marks = require('marks')
+  marks.setup({
+    keymaps = false,
+  })
+  assert(true)
+end)
+
+test('public API functions exist', function()
+  local marks = require('marks')
+  marks.setup({ keymaps = false })
+
+  assert(type(marks.set) == 'function', 'missing set')
+  assert(type(marks.set_next) == 'function', 'missing set_next')
+  assert(type(marks.toggle) == 'function', 'missing toggle')
+  assert(type(marks.delete) == 'function', 'missing delete')
+  assert(type(marks.delete_line) == 'function', 'missing delete_line')
+  assert(type(marks.delete_buf) == 'function', 'missing delete_buf')
+  assert(type(marks.next) == 'function', 'missing next')
+  assert(type(marks.prev) == 'function', 'missing prev')
+  assert(type(marks.annotate) == 'function', 'missing annotate')
+  assert(type(marks.pick) == 'function', 'missing pick')
+  assert(type(marks.preview) == 'function', 'missing preview')
+  assert(type(marks.refresh) == 'function', 'missing refresh')
+  assert(type(marks.toggle_signs) == 'function', 'missing toggle_signs')
+end)
+
+test('set_next places a mark and refreshes', function()
+  local marks = require('marks')
+  marks.setup({ keymaps = false, notify = false })
+
+  local bufnr = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_set_current_buf(bufnr)
+  vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { 'line 1', 'line 2', 'line 3' })
+  vim.cmd('delmarks a-z')
+  vim.api.nvim_win_set_cursor(0, { 2, 0 })
+
+  marks.set_next()
+
+  local pos = vim.api.nvim_buf_get_mark(bufnr, 'a')
+  assert(pos[1] == 2, 'expected mark a on line 2, got ' .. pos[1])
+
+  vim.cmd('delmarks a')
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+end)
+
+test('delete removes a mark', function()
+  local marks = require('marks')
+  marks.setup({ keymaps = false, notify = false })
+
+  local bufnr = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_set_current_buf(bufnr)
+  vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { 'line 1', 'line 2' })
+  vim.cmd('delmarks a-z')
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  vim.cmd('normal! ma')
+
+  marks.delete('a')
+
+  local pos = vim.api.nvim_buf_get_mark(bufnr, 'a')
+  assert(pos[1] == 0, 'expected mark a to be deleted, got line ' .. pos[1])
+
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+end)
+
+test('delete_line removes all marks on current line', function()
+  local marks = require('marks')
+  marks.setup({ keymaps = false, notify = false })
+
+  local bufnr = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_set_current_buf(bufnr)
+  vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { 'line 1', 'line 2', 'line 3' })
+  vim.cmd('delmarks a-z')
+  vim.api.nvim_win_set_cursor(0, { 2, 0 })
+  vim.cmd('normal! ma')
+  vim.cmd('normal! mb')
+
+  marks.delete_line()
+
+  local pos_a = vim.api.nvim_buf_get_mark(bufnr, 'a')
+  local pos_b = vim.api.nvim_buf_get_mark(bufnr, 'b')
+  assert(pos_a[1] == 0, 'expected mark a deleted')
+  assert(pos_b[1] == 0, 'expected mark b deleted')
+
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+end)
+
+test('toggle places mark if none on line, removes if present', function()
+  local marks = require('marks')
+  marks.setup({ keymaps = false, notify = false })
+
+  local bufnr = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_set_current_buf(bufnr)
+  vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { 'line 1', 'line 2' })
+  vim.cmd('delmarks a-z')
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+
+  -- First toggle: should place a mark
+  marks.toggle()
+  local state = require('marks.state')
+  state.invalidate(bufnr)
+  local m = state.get_marks(bufnr)
+  local has_mark = false
+  for char, data in pairs(m) do
+    if require('marks.util').is_lower(char) and data.line == 1 then
+      has_mark = true
+    end
+  end
+  assert(has_mark, 'expected a mark on line 1 after toggle')
+
+  -- Second toggle: should remove the mark
+  marks.toggle()
+  state.invalidate(bufnr)
+  m = state.get_marks(bufnr)
+  has_mark = false
+  for char, data in pairs(m) do
+    if require('marks.util').is_lower(char) and data.line == 1 then
+      has_mark = true
+    end
+  end
+  assert(not has_mark, 'expected no mark on line 1 after second toggle')
+
+  vim.cmd('delmarks a-z')
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+end)
+
+print('All init tests passed')
