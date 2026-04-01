@@ -151,4 +151,16 @@ test('toggle places mark if none on line, removes if present', function()
   vim.api.nvim_buf_delete(bufnr, { force = true })
 end)
 
+test('setup auto-detects project persist path', function()
+  package.loaded['sigils'] = nil
+  package.loaded['sigils.state'] = nil
+  local marks = require('sigils')
+  marks.setup({ keymaps = false, notify = false })
+
+  local state = require('sigils.state')
+  local root = state.get_project_root()
+  -- In a git repo, root should be non-nil
+  assert(root ~= nil, 'project root should be detected')
+end)
+
 print('All init tests passed')

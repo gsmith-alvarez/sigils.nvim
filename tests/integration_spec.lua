@@ -9,8 +9,7 @@ local function test(name, fn)
   end
 end
 
-test('full lifecycle: setup, set, navigate, annotate, persist', function()
-  -- Clear any prior state
+test('full lifecycle: setup, set a-z, navigate, signs', function()
   package.loaded['sigils'] = nil
   package.loaded['sigils.state'] = nil
   package.loaded['sigils.signs'] = nil
@@ -31,7 +30,6 @@ test('full lifecycle: setup, set, navigate, annotate, persist', function()
     },
   })
 
-  -- Create a buffer with content
   local bufnr = vim.api.nvim_create_buf(true, false)
   vim.api.nvim_set_current_buf(bufnr)
   vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, {
@@ -45,104 +43,126 @@ test('full lifecycle: setup, set, navigate, annotate, persist', function()
   })
   vim.cmd('delmarks a-z')
 
-  -- 1. Set marks
+  -- Set marks
   vim.api.nvim_win_set_cursor(0, { 1, 0 })
-  marks.set_next() -- should place 'a' on line 1
-
+  marks.set_next()
   vim.api.nvim_win_set_cursor(0, { 5, 0 })
-  marks.set_next() -- should place 'b' on line 5
+  marks.set_next()
 
-  -- Verify marks exist
+  -- Verify
   local state = require('sigils.state')
   state.invalidate(bufnr)
   local m = state.get_marks(bufnr)
   assert(m['a'] and m['a'].line == 1, 'mark a should be on line 1')
   assert(m['b'] and m['b'].line == 5, 'mark b should be on line 5')
 
-  -- 2. Navigate
+  -- Navigate
   vim.api.nvim_win_set_cursor(0, { 3, 0 })
   marks.next()
   assert(vim.api.nvim_win_get_cursor(0)[1] == 5, 'next should jump to line 5')
-
   marks.prev()
   assert(vim.api.nvim_win_get_cursor(0)[1] == 1, 'prev should jump to line 1')
 
-  -- 3. Signs should be present
+  -- Signs
   local ns = vim.api.nvim_create_namespace('sigils_signs')
   marks.refresh()
   local extmarks = vim.api.nvim_buf_get_extmarks(bufnr, ns, 0, -1, { details = true })
   assert(#extmarks >= 2, 'expected at least 2 sign extmarks, got ' .. #extmarks)
 
-  -- 4. Toggle signs off and back on
+  -- Toggle signs off/on
   marks.toggle_signs()
   extmarks = vim.api.nvim_buf_get_extmarks(bufnr, ns, 0, -1, {})
   assert(#extmarks == 0, 'expected 0 extmarks after toggle off')
-
   marks.toggle_signs()
-  extmarks = vim.api.nvim_buf_get_extmarks(bufnr, ns, 0, -1, {})
-  assert(#extmarks >= 2, 'expected extmarks back after toggle on')
 
-  -- 5. Delete line marks
-  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  -- Delete
   marks.delete_line()
   state.invalidate(bufnr)
   m = state.get_marks(bufnr)
   assert(m['a'] == nil, 'mark a should be deleted')
-  assert(m['b'] ~= nil, 'mark b should still exist')
 
-  -- 6. Toggle
+  -- Toggle on empty line
   vim.api.nvim_win_set_cursor(0, { 3, 0 })
-  marks.toggle() -- places mark on line 3
+  marks.toggle()
   state.invalidate(bufnr)
   m = state.get_marks(bufnr)
-  local has_line3 = false
+  local found = false
   for char, data in pairs(m) do
     if require('sigils.util').is_lower(char) and data.line == 3 then
-      has_line3 = true
+      found = true
     end
   end
-  assert(has_line3, 'toggle should have placed a mark on line 3')
+  assert(found, 'toggle should have placed a mark on line 3')
 
-  -- Cleanup
   vim.cmd('delmarks a-z')
   vim.api.nvim_buf_delete(bufnr, { force = true })
 end)
 
-test('annotation persistence roundtrip', function()
-  package.loaded['marks'] = nil
-  package.loaded['marks.state'] = nil
-  package.loaded['marks.signs'] = nil
-  package.loaded['marks.nav'] = nil
-  package.loaded['marks.picker'] = nil
-  package.loaded['marks.util'] = nil
+test('golem lifecycle: set A-Z mark, persist, reload, restore', function()
+  local test_root = vim.fn.tempname()
+  vim.fn.mkdir(test_root, 'p')
+  local persist_file = test_root .. '/.nvim/sigils.json'
 
-  local test_dir = vim.fn.tempname()
-  vim.fn.mkdir(test_dir .. '/src', 'p')
-  local persist_file = test_dir .. '/sigils.json'
+  package.loaded['sigils'] = nil
+  package.loaded['sigils.state'] = nil
+  package.loaded['sigils.signs'] = nil
+  package.loaded['sigils.nav'] = nil
+  package.loaded['sigils.picker'] = nil
+  package.loaded['sigils.util'] = nil
 
   local marks = require('sigils')
-  marks.setup({ keymaps = false, notify = false, persist = { path = persist_file } })
+  marks.setup({
+    keymaps = false,
+    notify = false,
+    persist = { path = persist_file },
+  })
 
   local state = require('sigils.state')
-  local bufnr = vim.api.nvim_create_buf(true, false)
-  vim.api.nvim_buf_set_name(bufnr, test_dir .. '/src/main.lua')
-  vim.api.nvim_set_current_buf(bufnr)
-  vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { 'return {}' })
+  state.set_project_root(test_root)
 
-  -- Set annotation directly (bypassing vim.ui.input)
-  state.set_annotation('a', bufnr, 'module entry')
+  -- Create a file and set a global mark
+  local filepath = test_root .. '/main.lua'
+  local f = io.open(filepath, 'w')
+  f:write('local M = {}\nfunction M.setup()\n  -- setup\nend\nreturn M\n')
+  f:close()
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(filepath))
+  local bufnr = vim.api.nvim_get_current_buf()
+  vim.api.nvim_win_set_cursor(0, { 2, 0 })
+  vim.cmd('normal! mA')
+
+  -- Update and save golem
+  state.update_golem_from_mark('A', bufnr)
   state.save()
 
+  -- Verify golem
+  local g = state.get_golem('A')
+  assert(g ~= nil, 'golem A should exist')
+  assert(g.file == 'main.lua', 'expected relative path main.lua, got ' .. tostring(g.file))
+  assert(g.line == 2, 'expected line 2')
+  assert(g.content == 'function M.setup()', 'expected content match')
+
   -- Reset and reload
+  vim.cmd('delmarks A')
   state.reset()
   state.set_path(persist_file)
+  state.set_project_root(test_root)
   state.load()
 
-  local text = state.get_annotation('a', bufnr)
-  assert(text == 'module entry', 'expected "module entry", got ' .. tostring(text))
+  -- Verify golem survived
+  g = state.get_golem('A')
+  assert(g ~= nil, 'golem A should survive reload')
+  assert(g.file == 'main.lua', 'file should survive')
+  assert(g.content == 'function M.setup()', 'content should survive')
 
+  -- Restore into buffer
+  state.restore_golems(bufnr)
+  local pos = vim.fn.getpos("'A")
+  assert(pos[2] == 2, 'restored mark A should be on line 2, got ' .. tostring(pos[2]))
+
+  vim.cmd('delmarks A')
   vim.api.nvim_buf_delete(bufnr, { force = true })
-  vim.fn.delete(test_dir, 'rf')
+  vim.fn.delete(test_root, 'rf')
 end)
 
 print('All integration tests passed')

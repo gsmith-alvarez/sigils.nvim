@@ -36,7 +36,10 @@ local defaults = {
         toggle_signs = { '<leader>mS', 'Toggle sign column display' },
     },
     persist = {
-        path = vim.fn.stdpath('data') .. '/sigils.json',
+        path = nil, -- auto: <git_root>/.nvim/sigils.json
+    },
+    router = {
+        enabled = true,
     },
 }
 
@@ -132,7 +135,7 @@ local function setup_autocmds()
         group = augroup,
         callback = function(args)
             vim.schedule(function()
-                state.restore(args.buf)
+                state.restore_golems(args.buf)
                 signs.refresh(args.buf)
             end)
         end,
@@ -145,8 +148,20 @@ local function setup_autocmds()
             state.invalidate(bufnr)
             vim.schedule(function()
                 signs.refresh(bufnr)
-                state.update_persisted(bufnr)
-                state.save()
+                -- Update any A-Z golems pointing to this buffer
+                local buf_name = vim.api.nvim_buf_get_name(bufnr)
+                if buf_name ~= '' then
+                    for _, entry in ipairs(vim.fn.getmarklist()) do
+                        local char = entry.mark:sub(2)
+                        if util.is_upper(char) then
+                            local mark_file = vim.fn.fnamemodify(entry.file, ':p')
+                            if mark_file == buf_name then
+                                state.update_golem_from_mark(char, bufnr)
+                            end
+                        end
+                    end
+                    state.save()
+                end
             end)
         end,
     })
@@ -155,8 +170,19 @@ local function setup_autocmds()
         group = augroup,
         callback = function()
             for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
-                if vim.api.nvim_buf_is_loaded(bufnr) and vim.api.nvim_buf_get_name(bufnr) ~= '' then
-                    state.update_persisted(bufnr)
+                if vim.api.nvim_buf_is_loaded(bufnr) then
+                    local buf_name = vim.api.nvim_buf_get_name(bufnr)
+                    if buf_name ~= '' then
+                        for _, entry in ipairs(vim.fn.getmarklist()) do
+                            local char = entry.mark:sub(2)
+                            if util.is_upper(char) then
+                                local mark_file = vim.fn.fnamemodify(entry.file, ':p')
+                                if mark_file == buf_name then
+                                    state.update_golem_from_mark(char, bufnr)
+                                end
+                            end
+                        end
+                    end
                 end
             end
             state.save()
@@ -170,11 +196,21 @@ function M.set(char)
     if char then
         vim.cmd('normal! m' .. char)
         notify('Mark `' .. char .. '` set')
+        if util.is_upper(char) then
+            local bufnr = vim.api.nvim_get_current_buf()
+            state.update_golem_from_mark(char, bufnr)
+            state.save()
+        end
     else
         vim.ui.input({ prompt = 'Mark: ' }, function(input)
             if input and #input == 1 and util.is_letter(input) then
                 vim.cmd('normal! m' .. input)
                 notify('Mark `' .. input .. '` set')
+                if util.is_upper(input) then
+                    local bufnr = vim.api.nvim_get_current_buf()
+                    state.update_golem_from_mark(input, bufnr)
+                    state.save()
+                end
             end
         end)
     end
@@ -227,8 +263,10 @@ function M.delete(char)
     end
     local bufnr = vim.api.nvim_get_current_buf()
     vim.cmd('delmarks ' .. char)
-    state.update_persisted(bufnr)
-    state.save()
+    if util.is_upper(char) then
+        state.delete_golem(char)
+        state.save()
+    end
     state.invalidate(bufnr)
     signs.refresh(bufnr)
     notify('Mark `' .. char .. '` deleted', vim.log.levels.WARN)
@@ -237,17 +275,16 @@ end
 function M.delete_line()
     local bufnr = vim.api.nvim_get_current_buf()
     local cur_line = vim.api.nvim_win_get_cursor(0)[1]
-
     state.invalidate(bufnr)
     local marks = state.get_marks(bufnr)
-
     for char, data in pairs(marks) do
         if util.is_letter(char) and data.line == cur_line then
             vim.cmd('delmarks ' .. char)
+            if util.is_upper(char) then
+                state.delete_golem(char)
+            end
         end
     end
-
-    state.update_persisted(bufnr)
     state.save()
     state.invalidate(bufnr)
     signs.refresh(bufnr)
@@ -256,8 +293,6 @@ end
 function M.delete_buf()
     vim.cmd('delmarks a-z')
     local bufnr = vim.api.nvim_get_current_buf()
-    state.update_persisted(bufnr)
-    state.save()
     state.invalidate(bufnr)
     signs.refresh(bufnr)
     notify('All buffer marks deleted', vim.log.levels.WARN)
@@ -385,7 +420,13 @@ function M.setup(opts)
 
     setup_highlights()
 
-    local persist_path = vim.fn.expand(config.persist.path)
+    -- Detect project root
+    local root = util.git_root(0) or vim.fn.getcwd()
+    state.set_project_root(root)
+
+    -- Configure persistence
+    local persist_path = config.persist.path or (root .. '/.nvim/sigils.json')
+    persist_path = vim.fn.expand(persist_path)
     state.set_path(persist_path)
     state.load()
 
