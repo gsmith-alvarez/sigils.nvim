@@ -127,6 +127,9 @@ The picker shows a collection-style overview with mark badges, counts, and
 status flags. Uppercase sigils are labeled with their persistence and stale
 state, and picker actions let you jump, delete, annotate, or rebake directly
 from the list.
+Entries are grouped by directory and file, with per-mark rows that include a
+left status marker, a middle annotation/symbol text column, and right-side line
+and stale state details.
 
 ## Dependencies
 

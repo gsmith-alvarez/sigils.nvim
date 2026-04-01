@@ -24,6 +24,7 @@ local defaults = {
     excluded_buftypes = {},
     keymaps = {
         set_next = { '<leader>ms', 'Set next available mark' },
+        toggle_pin = { '<leader>mf', 'Toggle current file in pinned collection' },
         toggle = { '<leader>mt', 'Toggle mark at cursor' },
         annotate = { '<leader>ma', 'Annotate mark at cursor' },
         delete_line = { '<leader>md', 'Delete marks on line' },
@@ -58,6 +59,14 @@ local function notify(msg, level)
     end
 end
 
+local function notify_set(char)
+    if util.is_upper(char) then
+        notify('Sigil `' .. char .. '` set')
+    else
+        notify('Mark `' .. char .. '` set')
+    end
+end
+
 local function next_available_mark(bufnr)
     local marks = state.get_marks(bufnr)
     for i = 97, 122 do
@@ -86,6 +95,9 @@ local function setup_keymaps(km)
     end
     if km.toggle then
         map(km.toggle, M.toggle)
+    end
+    if km.toggle_pin then
+        map(km.toggle_pin, M.toggle_pin)
     end
     if km.annotate then
         map(km.annotate, M.annotate)
@@ -229,11 +241,7 @@ end
 function M.set(char)
     if char then
         vim.cmd('normal! m' .. char)
-        if util.is_upper(char) then
-            notify('Sigil set `' .. char .. '`')
-        else
-            notify('Mark `' .. char .. '` set')
-        end
+        notify_set(char)
         if util.is_upper(char) then
             local bufnr = vim.api.nvim_get_current_buf()
             state.update_sigil_from_mark(char, bufnr)
@@ -243,11 +251,7 @@ function M.set(char)
         vim.ui.input({ prompt = 'Mark: ' }, function(input)
             if input and #input == 1 and util.is_letter(input) then
                 vim.cmd('normal! m' .. input)
-                if util.is_upper(input) then
-                    notify('Sigil set `' .. input .. '`')
-                else
-                    notify('Mark `' .. input .. '` set')
-                end
+                notify_set(input)
                 if util.is_upper(input) then
                     local bufnr = vim.api.nvim_get_current_buf()
                     state.update_sigil_from_mark(input, bufnr)
@@ -280,7 +284,7 @@ function M.set_next()
     vim.cmd('normal! m' .. char)
     state.invalidate(bufnr)
     signs.refresh(bufnr)
-    notify('Mark `' .. char .. '` set')
+    notify_set(char)
 end
 
 function M.toggle()
@@ -354,19 +358,44 @@ end
 function M.next()
     local bufnr = vim.api.nvim_get_current_buf()
     state.invalidate(bufnr)
-    nav.next(bufnr)
+    if not nav.next_pinned() then
+        nav.next(bufnr)
+    end
 end
 
 function M.prev()
     local bufnr = vim.api.nvim_get_current_buf()
     state.invalidate(bufnr)
-    nav.prev(bufnr)
+    if not nav.prev_pinned() then
+        nav.prev(bufnr)
+    end
+end
+
+function M.toggle_pin()
+    local path = vim.api.nvim_buf_get_name(0)
+    if path == '' then
+        notify('Cannot pin unnamed buffer', vim.log.levels.WARN)
+        return
+    end
+
+    local pinned = state.toggle_pinned_file(path)
+    state.save()
+    if pinned then
+        notify('Pinned file: ' .. vim.fn.fnamemodify(path, ':t'))
+    else
+        notify('Unpinned file: ' .. vim.fn.fnamemodify(path, ':t'))
+    end
 end
 
 function M.annotate(char)
     local bufnr = vim.api.nvim_get_current_buf()
+    state.invalidate(bufnr)
+    local marks = state.get_marks(bufnr)
 
     local function do_annotate(mark_char)
+        if util.is_upper(mark_char) and not state.get_sigil(mark_char) then
+            state.update_sigil_from_mark(mark_char, bufnr)
+        end
         local current = state.get_annotation(mark_char, bufnr)
         vim.ui.input({
             prompt = 'Annotation for mark ' .. mark_char .. ': ',
@@ -390,6 +419,30 @@ function M.annotate(char)
     if char then
         do_annotate(char)
     else
+        local cur_line = vim.api.nvim_win_get_cursor(0)[1]
+        local on_line = {}
+        for mark_char, data in pairs(marks) do
+            if util.is_letter(mark_char) and data.line == cur_line then
+                table.insert(on_line, mark_char)
+            end
+        end
+
+        table.sort(on_line)
+        if #on_line == 1 then
+            do_annotate(on_line[1])
+            return
+        elseif #on_line > 1 then
+            local preferred = nil
+            for _, m in ipairs(on_line) do
+                if util.is_upper(m) then
+                    preferred = m
+                    break
+                end
+            end
+            do_annotate(preferred or on_line[1])
+            return
+        end
+
         vim.ui.input({ prompt = 'Mark to annotate: ' }, function(input)
             if input and #input == 1 and util.is_letter(input) then
                 do_annotate(input)

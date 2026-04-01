@@ -7,49 +7,6 @@ local function is_sigil_item(item)
   return item and item.is_sigil == true
 end
 
-local function build_badges(item)
-  local badges = {}
-
-  if is_sigil_item(item) then
-    table.insert(badges, 'sigil')
-    if item.loaded then
-      table.insert(badges, 'loaded')
-    end
-    if item.stale then
-      table.insert(badges, 'stale')
-    end
-    if item.symbol and item.symbol ~= '' then
-      table.insert(badges, 'symbol:' .. item.symbol)
-    end
-  else
-    table.insert(badges, 'local')
-  end
-
-  if item.annotation and item.annotation ~= '' then
-    table.insert(badges, 'note')
-  end
-
-  return badges
-end
-
-local function format_entry(item)
-  local badges = build_badges(item)
-  local badge_text = ''
-  if #badges > 0 then
-    badge_text = ' [' .. table.concat(badges, ' · ') .. ']'
-  end
-
-  local display = string.format('[%s]%s %s:%d', item.mark, badge_text, item.file, item.line)
-  if item.text ~= '' then
-    display = display .. '  | ' .. vim.trim(item.text)
-  end
-  if item.annotation then
-    display = display .. '  | "' .. item.annotation .. '"'
-  end
-
-  return display
-end
-
 local function count_items(items)
   local counts = {
     total = 0,
@@ -78,6 +35,134 @@ local function item_label(item)
     return 'sigil'
   end
   return 'mark'
+end
+
+local function item_display_path(item)
+  if item.kind == 'pinned' then
+    local root = state.get_project_root()
+    if root then
+      local rel = util.relative_path(item.abs_file or item.file, root)
+      if rel and rel ~= '' then
+        return rel
+      end
+    end
+    return item.file
+  end
+
+  if is_sigil_item(item) then
+    return item.file
+  end
+
+  local root = state.get_project_root()
+  if root and item.file and item.file ~= '' then
+    local abs = item.abs_file or vim.fn.fnamemodify(item.file, ':p')
+    local rel = util.relative_path(abs, root)
+    if rel and rel ~= '' then
+      return rel
+    end
+  end
+
+  return item.file
+end
+
+local function split_path(path)
+  local normalized = (path or ''):gsub('\\', '/')
+  local dir = vim.fn.fnamemodify(normalized, ':h')
+  local file = vim.fn.fnamemodify(normalized, ':t')
+
+  if dir == '.' or dir == '' then
+    dir = '/'
+  end
+  if file == '' then
+    file = normalized
+  end
+
+  return dir, file
+end
+
+local truncate_text
+
+local function middle_column(item, max_chars)
+  local chunks = {}
+  local used = 0
+  max_chars = max_chars or 44
+
+  local function append_text(text, hl)
+    local remaining = max_chars - used
+    if remaining <= 0 then
+      return
+    end
+    local value = truncate_text(text, remaining)
+    if value == '' then
+      return
+    end
+    table.insert(chunks, { text = value, hl = hl or 'Comment' })
+    used = used + vim.fn.strchars(value)
+  end
+
+  if item.annotation and item.annotation ~= '' then
+    append_text('✎ ' .. item.annotation, 'String')
+  end
+
+  local secondary = nil
+  local secondary_hl = 'Comment'
+  if item.symbol and item.symbol ~= '' then
+    secondary = 'ƒ ' .. item.symbol
+    secondary_hl = 'Function'
+  elseif item.text and item.text ~= '' then
+    secondary = vim.trim(item.text)
+    secondary_hl = 'Comment'
+  end
+
+  if secondary and used < max_chars then
+    if used > 0 then
+      append_text('  ', 'Comment')
+    end
+    append_text(secondary, secondary_hl)
+  end
+
+  if used == 0 then
+    append_text('—', 'Comment')
+  end
+
+  return chunks, used
+end
+
+function truncate_text(text, max_chars)
+  if not text or text == '' then
+    return ''
+  end
+  if vim.fn.strchars(text) <= max_chars then
+    return text
+  end
+  return vim.fn.strcharpart(text, 0, math.max(0, max_chars - 1)) .. '…'
+end
+
+local function compact_path(path, max_chars)
+  if not path or path == '' then
+    return ''
+  end
+
+  local p = path:gsub('\\', '/')
+  local home = vim.loop.os_homedir()
+  if home and home ~= '' then
+    local home_norm = home:gsub('\\', '/')
+    if p:sub(1, #home_norm) == home_norm then
+      p = '~' .. p:sub(#home_norm + 1)
+    end
+  end
+
+  local len = vim.fn.strchars(p)
+  if len <= max_chars then
+    return p
+  end
+
+  local keep_left = math.max(8, math.floor((max_chars - 1) * 0.5))
+  local keep_right = math.max(8, max_chars - keep_left - 1)
+  local left = vim.fn.strcharpart(p, 0, keep_left)
+  local right_start = math.max(0, len - keep_right)
+  local right = vim.fn.strcharpart(p, right_start, keep_right)
+  return left .. '…' .. right
 end
 
 local function delete_item(item)
@@ -162,7 +247,7 @@ function M.build_items(opts)
     local line_count = vim.api.nvim_buf_line_count(bufnr)
 
     for char, data in pairs(marks) do
-      if util.is_letter(char) then
+      if util.is_lower(char) then
         local line_text = ''
         if data.line >= 1 and data.line <= line_count then
           local lines = vim.api.nvim_buf_get_lines(bufnr, data.line - 1, data.line, false)
@@ -176,6 +261,7 @@ function M.build_items(opts)
           line = data.line,
           col = data.col,
           file = buf_name,
+          abs_file = vim.fn.fnamemodify(buf_name, ':p'),
           bufnr = bufnr,
           text = line_text,
           annotation = annotation,
@@ -191,16 +277,22 @@ function M.build_items(opts)
   -- Add sigil marks (A-Z) from persisted state
   local all_sigils = state.get_all_sigils()
   local root = state.get_project_root()
+  local pinned = state.get_pinned_files()
 
   for char, sigil in pairs(all_sigils) do
-    local abs_path = root and (root .. '/' .. sigil.file) or sigil.file
+    local abs_path = sigil.file
+    if root and sigil.file and sigil.file:sub(1, 1) ~= '/' then
+      abs_path = root .. '/' .. sigil.file
+    end
+    abs_path = vim.fn.fnamemodify(abs_path, ':p')
     local sigil_bufnr = nil
     local line_text = ''
     local stale = false
 
     -- Check if file is loaded in a buffer
     for _, b in ipairs(vim.api.nvim_list_bufs()) do
-      if vim.api.nvim_buf_is_loaded(b) and vim.api.nvim_buf_get_name(b) == abs_path then
+      local buf_name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(b), ':p')
+      if vim.api.nvim_buf_is_loaded(b) and buf_name == abs_path then
         sigil_bufnr = b
         break
       end
@@ -222,7 +314,8 @@ function M.build_items(opts)
       mark = char,
       line = sigil.line,
       col = 0,
-      file = sigil.file, -- relative path
+      file = sigil.file,
+      abs_file = abs_path,
       bufnr = sigil_bufnr,
       text = line_text,
       annotation = sigil.note,
@@ -232,6 +325,38 @@ function M.build_items(opts)
       loaded = sigil_bufnr ~= nil,
       symbol = sigil.symbol,
       original_content = sigil.content,
+    })
+  end
+
+  -- Add pinned file entries (collection manager view)
+  local pinned_lookup = {}
+  for _, p in ipairs(pinned) do
+    pinned_lookup[p] = true
+  end
+
+  for _, path in ipairs(pinned) do
+    local normalized = vim.fn.fnamemodify(path, ':p')
+    local pbuf = nil
+    for _, b in ipairs(vim.api.nvim_list_bufs()) do
+      if vim.api.nvim_buf_is_loaded(b) and vim.fn.fnamemodify(vim.api.nvim_buf_get_name(b), ':p') == normalized then
+        pbuf = b
+        break
+      end
+    end
+    local label = root and util.relative_path(normalized, root) or normalized
+    table.insert(items, {
+      mark = '•',
+      line = 1,
+      col = 0,
+      file = label,
+      abs_file = normalized,
+      bufnr = pbuf,
+      text = '',
+      annotation = nil,
+      stale = false,
+      is_sigil = false,
+      kind = 'pinned',
+      loaded = pbuf ~= nil,
     })
   end
 
@@ -261,13 +386,59 @@ function M.marks(opts)
   local counts = count_items(items)
 
   local entries = {}
+  local middle_width = 48
+  local grouped = {}
   for _, item in ipairs(items) do
+    local display_path = item_display_path(item)
+    local dir, file = split_path(display_path)
+    grouped[dir] = grouped[dir] or {}
+    grouped[dir][file] = grouped[dir][file] or {}
+    table.insert(grouped[dir][file], item)
+  end
+
+  local dirs = vim.tbl_keys(grouped)
+  table.sort(dirs)
+
+  for _, dir in ipairs(dirs) do
+    local dir_label = compact_path(dir, 68)
     table.insert(entries, {
-      text = format_entry(item),
-      file = item.file,
-      pos = { item.line, item.col },
-      item = item,
+      text = string.format('▸ %s', dir_label),
+      is_header = true,
     })
+
+    local files = vim.tbl_keys(grouped[dir])
+    table.sort(files)
+    for _, file in ipairs(files) do
+      local file_label = compact_path(file, 42)
+      table.insert(entries, {
+        text = string.format('  • %s', file_label),
+        is_header = true,
+      })
+
+      local file_items = grouped[dir][file]
+      table.sort(file_items, function(a, b)
+        if a.line ~= b.line then
+          return a.line < b.line
+        end
+        return a.mark < b.mark
+      end)
+
+      for _, item in ipairs(file_items) do
+        local icon = item.kind == 'pinned' and '★' or (is_sigil_item(item) and '◆' or '●')
+        local mid_chunks, mid_used = middle_column(item, middle_width)
+        local state_label = item.kind == 'pinned' and 'pinned' or (item.stale and 'stale' or (is_sigil_item(item) and 'sigil' or 'local'))
+
+        table.insert(entries, {
+          file = item.file,
+          pos = { item.line, item.col },
+          item = item,
+          icon = icon,
+          mid_chunks = mid_chunks,
+          mid_used = mid_used,
+          state_label = state_label,
+        })
+      end
+    end
   end
 
   Snacks.picker({
@@ -279,8 +450,41 @@ function M.marks(opts)
       counts.stale
     ),
     items = entries,
-    format = function(item)
-      return { { item.text } }
+    format = function(entry)
+      if entry.is_header then
+        return { { entry.text, 'Directory' } }
+      end
+      if not entry.item then
+        return { { entry.text } }
+      end
+
+      local is_sigil = is_sigil_item(entry.item)
+      local is_stale = entry.item.stale == true
+      local icon_hl = is_stale and 'DiagnosticWarn' or (is_sigil and 'DiagnosticInfo' or 'Comment')
+      local state_hl = is_stale and 'DiagnosticWarn' or (is_sigil and 'DiagnosticInfo' or 'Comment')
+
+      local formatted = {
+        { '    ' },
+        { (entry.icon or '•') .. ' ', icon_hl },
+        { tostring(entry.item.mark), 'Identifier' },
+        { '  ' },
+      }
+
+      local used = 0
+      for _, chunk in ipairs(entry.mid_chunks or {}) do
+        table.insert(formatted, { chunk.text, chunk.hl })
+        used = used + vim.fn.strchars(chunk.text)
+      end
+      local pad = math.max(0, middle_width - used)
+      if pad > 0 then
+        table.insert(formatted, { string.rep(' ', pad), 'Comment' })
+      end
+
+      table.insert(formatted, { '  ' })
+      table.insert(formatted, { string.format('L%-4d ', entry.item.line), 'LineNr' })
+      table.insert(formatted, { entry.state_label or '', state_hl })
+
+      return formatted
     end,
     confirm = function(picker, item)
       picker:close()
@@ -289,7 +493,8 @@ function M.marks(opts)
         if m.bufnr and vim.api.nvim_buf_is_valid(m.bufnr) then
           vim.api.nvim_set_current_buf(m.bufnr)
         else
-          vim.cmd('edit ' .. vim.fn.fnameescape(m.file))
+          local target = m.abs_file or m.file
+          vim.cmd('edit ' .. vim.fn.fnameescape(target))
         end
         vim.api.nvim_win_set_cursor(0, { m.line, m.col })
       end
@@ -314,9 +519,14 @@ function M.marks(opts)
           local m = item.item
           picker:close()
           vim.ui.input({ prompt = 'Annotation for ' .. item_label(m) .. ' ' .. m.mark .. ': ' }, function(text)
-            if text then
-              state.set_annotation(m.mark, m.bufnr, text)
+            if text ~= nil then
+              local normalized = text
+              if normalized == '' then
+                normalized = nil
+              end
+              state.set_annotation(m.mark, m.bufnr, normalized)
               state.save()
+              M.marks(opts)
             end
           end)
         end

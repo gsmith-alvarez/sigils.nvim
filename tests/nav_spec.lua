@@ -207,4 +207,33 @@ test('smart_jump returns stale=false when content matches', function()
   vim.fn.delete(test_root, 'rf')
 end)
 
+test('next_pinned cycles through pinned files', function()
+  local state = require('sigils.state')
+  local nav = require('sigils.nav')
+  state.reset()
+  nav.setup({ cyclic = true })
+
+  local root = vim.fn.tempname()
+  vim.fn.mkdir(root, 'p')
+  local f1 = root .. '/p1.lua'
+  local f2 = root .. '/p2.lua'
+  local a = io.open(f1, 'w'); a:write('one\n'); a:close()
+  local b = io.open(f2, 'w'); b:write('two\n'); b:close()
+
+  state.toggle_pinned_file(f1)
+  state.toggle_pinned_file(f2)
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(f1))
+  local moved = nav.next_pinned()
+  assert(moved == true, 'next_pinned should move')
+  assert(vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ':p') == vim.fn.fnamemodify(f2, ':p'), 'should jump to second pinned file')
+
+  moved = nav.prev_pinned()
+  assert(moved == true, 'prev_pinned should move')
+  assert(vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ':p') == vim.fn.fnamemodify(f1, ':p'), 'should jump back to first pinned file')
+
+  vim.api.nvim_buf_delete(vim.api.nvim_get_current_buf(), { force = true })
+  vim.fn.delete(root, 'rf')
+end)
+
 print('All nav tests passed')

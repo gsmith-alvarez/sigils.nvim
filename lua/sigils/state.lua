@@ -7,6 +7,11 @@ local cache = {}
 
 -- Sigil storage (A-Z only): { ["A"] = { file, line, note?, symbol?, content? }, ... }
 local sigils = {}
+-- Local annotations (a-z only), persisted per project:
+-- { ["<path-or-buf>::a"] = "note" }
+local local_annotations = {}
+-- Pinned file collection (ordered absolute paths)
+local pinned_files = {}
 
 -- Project root for relative path computation
 local project_root = nil
@@ -14,10 +19,23 @@ local project_root = nil
 -- Configured path for persistence file
 local persist_path = nil
 
+local function local_annotation_key(mark, bufnr)
+  if not bufnr or not vim.api.nvim_buf_is_valid(bufnr) then
+    return 'buf:0::' .. mark
+  end
+  local name = vim.api.nvim_buf_get_name(bufnr)
+  if name and name ~= '' then
+    return vim.fn.fnamemodify(name, ':p') .. '::' .. mark
+  end
+  return 'buf:' .. tostring(bufnr) .. '::' .. mark
+end
+
 --- Reset all state (for testing)
 function M.reset()
   cache = {}
   sigils = {}
+  local_annotations = {}
+  pinned_files = {}
 end
 
 --- Set the path for persistent storage
@@ -102,6 +120,59 @@ end
 ---@param bufnr integer
 function M.clear(bufnr)
   cache[bufnr] = nil
+end
+
+local function normalize_path(path)
+  if not path or path == '' then
+    return nil
+  end
+  return vim.fn.fnamemodify(path, ':p')
+end
+
+--- Toggle file in pinned collection
+---@param path string
+---@return boolean pinned true when added, false when removed
+function M.toggle_pinned_file(path)
+  local normalized = normalize_path(path)
+  if not normalized then
+    return false
+  end
+
+  for i, entry in ipairs(pinned_files) do
+    if entry == normalized then
+      table.remove(pinned_files, i)
+      return false
+    end
+  end
+
+  table.insert(pinned_files, normalized)
+  return true
+end
+
+--- Check if file is pinned
+---@param path string
+---@return boolean
+function M.is_pinned_file(path)
+  local normalized = normalize_path(path)
+  if not normalized then
+    return false
+  end
+  for _, entry in ipairs(pinned_files) do
+    if entry == normalized then
+      return true
+    end
+  end
+  return false
+end
+
+--- Get pinned files in order
+---@return string[]
+function M.get_pinned_files()
+  local out = {}
+  for _, path in ipairs(pinned_files) do
+    table.insert(out, path)
+  end
+  return out
 end
 
 -- === Sigil API (A-Z persistence) ===
@@ -208,7 +279,9 @@ function M.get_annotation(mark, bufnr)
     local g = sigils[mark]
     return g and g.note or nil
   end
-  -- a-z marks: no persistent annotations in V2
+  if util.is_lower(mark) then
+    return local_annotations[local_annotation_key(mark, bufnr)]
+  end
   return nil
 end
 
@@ -222,13 +295,33 @@ function M.set_annotation(mark, bufnr, text)
     if g then
       g.note = text
     end
+    return
   end
-  -- a-z marks: no persistent annotations in V2
+  if util.is_lower(mark) then
+    local key = local_annotation_key(mark, bufnr)
+    local_annotations[key] = text
+  end
+end
+
+--- Delete annotation for a mark
+---@param mark string
+---@param bufnr integer
+function M.delete_annotation(mark, bufnr)
+  if util.is_upper(mark) then
+    local g = sigils[mark]
+    if g then
+      g.note = nil
+    end
+    return
+  end
+  if util.is_lower(mark) then
+    local_annotations[local_annotation_key(mark, bufnr)] = nil
+  end
 end
 
 -- === Persistence ===
 
---- Save sigils to disk as JSON
+--- Save sigils and local annotations to disk as JSON
 ---@param path string|nil override path (defaults to persist_path)
 function M.save(path)
   path = path or persist_path
@@ -237,7 +330,14 @@ function M.save(path)
   local dir = vim.fn.fnamemodify(path, ':h')
   vim.fn.mkdir(dir, 'p')
 
-  local ok, json = pcall(vim.json.encode, sigils)
+  local payload = {
+    version = 3,
+    sigils = sigils,
+    local_annotations = local_annotations,
+    pinned_files = pinned_files,
+  }
+
+  local ok, json = pcall(vim.json.encode, payload)
   if not ok then return end
 
   local f = io.open(path, 'w')
@@ -247,7 +347,7 @@ function M.save(path)
   end
 end
 
---- Load sigils from disk
+--- Load sigils and local annotations from disk
 ---@param path string|nil override path (defaults to persist_path)
 function M.load(path)
   path = path or persist_path
@@ -261,11 +361,42 @@ function M.load(path)
   if content and content ~= '' then
     local ok, data = pcall(vim.json.decode, content)
     if ok and type(data) == 'table' then
-      -- Validate schema: keys should be single uppercase chars
-      -- If keys are file paths (V1 format), ignore
-      for key, _ in pairs(data) do
-        if type(key) == 'string' and #key == 1 and util.is_upper(key) then
-          sigils[key] = data[key]
+      sigils = {}
+      local_annotations = {}
+      pinned_files = {}
+
+      -- V2+ schema: { version=2, sigils={...}, local_annotations={...} }
+      if type(data.sigils) == 'table' then
+        for key, value in pairs(data.sigils) do
+          if type(key) == 'string' and #key == 1 and util.is_upper(key) then
+            sigils[key] = value
+          end
+        end
+      else
+        -- Backward compatibility: legacy schema where top-level keys are sigils
+        for key, value in pairs(data) do
+          if type(key) == 'string' and #key == 1 and util.is_upper(key) then
+            sigils[key] = value
+          end
+        end
+      end
+
+      if type(data.local_annotations) == 'table' then
+        for key, value in pairs(data.local_annotations) do
+          if type(key) == 'string' and type(value) == 'string' then
+            local_annotations[key] = value
+          end
+        end
+      end
+
+      if type(data.pinned_files) == 'table' then
+        for _, value in ipairs(data.pinned_files) do
+          if type(value) == 'string' then
+            local normalized = normalize_path(value)
+            if normalized then
+              table.insert(pinned_files, normalized)
+            end
+          end
         end
       end
     end

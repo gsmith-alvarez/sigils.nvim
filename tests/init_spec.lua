@@ -233,6 +233,68 @@ test('set_next rejects if line already has a mark', function()
   vim.api.nvim_buf_delete(bufnr, { force = true })
 end)
 
+test('annotate without char prefers mark on current line', function()
+  local marks = require('sigils')
+  marks.setup({ keymaps = false, notify = false })
+  local state = require('sigils.state')
+
+  local bufnr = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_set_current_buf(bufnr)
+  vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { 'line 1', 'line 2' })
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  vim.cmd('normal! ma')
+
+  local old_input = vim.ui.input
+  vim.ui.input = function(opts, cb)
+    cb('line note')
+  end
+
+  marks.annotate()
+  vim.ui.input = old_input
+
+  local note = state.get_annotation('a', bufnr)
+  assert(note == 'line note', 'expected annotation on current-line mark')
+
+  vim.cmd('delmarks a')
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+end)
+
+test('annotate creates sigil entry for uppercase mark before note', function()
+  local marks = require('sigils')
+  marks.setup({ keymaps = false, notify = false })
+  local state = require('sigils.state')
+
+  local test_root = vim.fn.tempname()
+  vim.fn.mkdir(test_root, 'p')
+  state.set_project_root(test_root)
+
+  local filepath = test_root .. '/annotate_upper.lua'
+  local f = io.open(filepath, 'w')
+  f:write('hello\\n')
+  f:close()
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(filepath))
+  local bufnr = vim.api.nvim_get_current_buf()
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  vim.cmd('normal! mD')
+
+  local old_input = vim.ui.input
+  vim.ui.input = function(opts, cb)
+    cb('upper note')
+  end
+
+  marks.annotate('D')
+  vim.ui.input = old_input
+
+  local sigil = state.get_sigil('D')
+  assert(sigil ~= nil, 'expected sigil D to exist after annotate')
+  assert(sigil.note == 'upper note', 'expected note to be saved on sigil D')
+
+  vim.cmd('delmarks D')
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+  vim.fn.delete(test_root, 'rf')
+end)
+
 test('auto_signcolumn is in defaults', function()
   local marks = require('sigils')
   marks.setup({ keymaps = false, notify = false, auto_signcolumn = true })
@@ -243,6 +305,52 @@ test('auto_signcolumn can be disabled', function()
   local marks = require('sigils')
   marks.setup({ keymaps = false, notify = false, auto_signcolumn = false })
   assert(true) -- setup with auto_signcolumn = false should not error
+end)
+
+test('set with uppercase char notifies using sigil wording', function()
+  local marks = require('sigils')
+  marks.setup({ keymaps = false, notify = true })
+
+  local bufnr = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_set_current_buf(bufnr)
+  vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { 'line 1' })
+
+  local seen = nil
+  local old_notify = vim.notify
+  vim.notify = function(msg, level)
+    seen = msg
+  end
+
+  marks.set('N')
+  vim.notify = old_notify
+
+  assert(seen and seen:match('Sigil'), 'expected uppercase set to use Sigil wording, got: ' .. tostring(seen))
+
+  vim.cmd('delmarks N')
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+end)
+
+test('toggle_pin adds and removes current file', function()
+  local marks = require('sigils')
+  marks.setup({ keymaps = false, notify = false })
+  local state = require('sigils.state')
+
+  local test_root = vim.fn.tempname()
+  vim.fn.mkdir(test_root, 'p')
+  local file = test_root .. '/pin.lua'
+  local f = io.open(file, 'w')
+  f:write('x\n')
+  f:close()
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(file))
+  marks.toggle_pin()
+  assert(state.is_pinned_file(file), 'file should be pinned after first toggle')
+
+  marks.toggle_pin()
+  assert(not state.is_pinned_file(file), 'file should be unpinned after second toggle')
+
+  vim.api.nvim_buf_delete(vim.api.nvim_get_current_buf(), { force = true })
+  vim.fn.delete(test_root, 'rf')
 end)
 
 print('All init tests passed')

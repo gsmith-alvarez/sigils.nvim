@@ -329,14 +329,91 @@ test('set_annotation updates sigil note for A-Z', function()
   vim.api.nvim_buf_delete(bufnr, { force = true })
 end)
 
-test('get_annotation returns nil for volatile a-z marks', function()
+test('set_annotation stores volatile a-z mark annotation in-session', function()
   local state = require('sigils.state')
   state.reset()
 
   local bufnr = vim.api.nvim_create_buf(true, false)
-  assert(state.get_annotation('a', bufnr) == nil, 'a-z should return nil by default')
+  state.set_annotation('a', bufnr, 'local note')
+  assert(state.get_annotation('a', bufnr) == 'local note', 'expected local note for a-z mark')
 
   vim.api.nvim_buf_delete(bufnr, { force = true })
+end)
+
+test('local a-z annotation is removed when set to nil', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  local bufnr = vim.api.nvim_create_buf(true, false)
+  state.set_annotation('a', bufnr, 'local note')
+  state.set_annotation('a', bufnr, nil)
+  assert(state.get_annotation('a', bufnr) == nil, 'expected nil after clearing local annotation')
+
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+end)
+
+test('local a-z annotation survives save/load roundtrip', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  local test_dir = vim.fn.tempname()
+  local persist_file = test_dir .. '/.nvim/sigils.json'
+  local local_file = test_dir .. '/notes.lua'
+  vim.fn.mkdir(test_dir, 'p')
+  local f = io.open(local_file, 'w')
+  f:write('line 1\n')
+  f:close()
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(local_file))
+  local bufnr = vim.api.nvim_get_current_buf()
+
+  state.set_path(persist_file)
+  state.set_annotation('a', bufnr, 'keep me')
+  state.set_sigil('A', { file = 'notes.lua', line = 1, note = 'sigil note' })
+  state.save()
+
+  state.reset()
+  state.set_path(persist_file)
+  vim.cmd('edit ' .. vim.fn.fnameescape(local_file))
+  local bufnr2 = vim.api.nvim_get_current_buf()
+  state.load()
+
+  assert(state.get_annotation('a', bufnr2) == 'keep me', 'local annotation should persist')
+  local g = state.get_sigil('A')
+  assert(g and g.note == 'sigil note', 'sigil data should persist too')
+
+  vim.api.nvim_buf_delete(bufnr2, { force = true })
+  vim.fn.delete(test_dir, 'rf')
+end)
+
+test('pinned files survive save/load roundtrip', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  local test_dir = vim.fn.tempname()
+  local persist_file = test_dir .. '/.nvim/sigils.json'
+  vim.fn.mkdir(test_dir, 'p')
+
+  local file1 = test_dir .. '/a.lua'
+  local file2 = test_dir .. '/b.lua'
+  local f1 = io.open(file1, 'w'); f1:write('a\n'); f1:close()
+  local f2 = io.open(file2, 'w'); f2:write('b\n'); f2:close()
+
+  state.set_path(persist_file)
+  state.toggle_pinned_file(file1)
+  state.toggle_pinned_file(file2)
+  state.save()
+
+  state.reset()
+  state.set_path(persist_file)
+  state.load()
+
+  local pinned = state.get_pinned_files()
+  assert(#pinned == 2, 'expected 2 pinned files')
+  assert(state.is_pinned_file(file1), 'file1 should be pinned')
+  assert(state.is_pinned_file(file2), 'file2 should be pinned')
+
+  vim.fn.delete(test_dir, 'rf')
 end)
 
 test('content field survives save/load roundtrip', function()

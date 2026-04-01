@@ -125,4 +125,71 @@ test('build_items detects stale sigil', function()
   vim.api.nvim_buf_delete(bufnr, { force = true })
 end)
 
+test('build_items does not duplicate uppercase as local mark', function()
+  local state = require('sigils.state')
+  local picker = require('sigils.picker')
+  state.reset()
+
+  local bufnr = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_set_current_buf(bufnr)
+  vim.api.nvim_buf_set_name(bufnr, '/tmp/test_sigil_dup/app.lua')
+  vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { 'alpha', 'beta' })
+  vim.cmd('normal! mD')
+  state.set_project_root('/tmp/test_sigil_dup')
+  state.update_sigil_from_mark('D', bufnr)
+
+  local items = picker.build_items({ scope = 'all' })
+  local count_d = 0
+  local sigil_d = 0
+  for _, item in ipairs(items) do
+    if item.mark == 'D' then
+      count_d = count_d + 1
+      if item.is_sigil then
+        sigil_d = sigil_d + 1
+      end
+    end
+  end
+
+  assert(count_d == 1, 'expected D once, got ' .. tostring(count_d))
+  assert(sigil_d == 1, 'expected D to be sigil')
+  vim.cmd('delmarks D')
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+end)
+
+test('build_items resolves absolute sigil file path to loaded buffer', function()
+  local state = require('sigils.state')
+  local picker = require('sigils.picker')
+  state.reset()
+
+  local bufnr = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_set_current_buf(bufnr)
+  vim.api.nvim_buf_set_name(bufnr, '/tmp/sigil_abs/utils.lua')
+  vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, {
+    'local M = {}',
+    'function M.is_linux()',
+    '  return true',
+    'end',
+  })
+
+  state.set_project_root('/home/gsmith-alvarez/code/vibe/nvim-plugins/sigil.nvim')
+  state.set_sigil('F', {
+    file = '/tmp/sigil_abs/utils.lua',
+    line = 2,
+    content = 'function M.is_linux()',
+  })
+
+  local items = picker.build_items({ scope = 'all' })
+  local found = false
+  for _, item in ipairs(items) do
+    if item.mark == 'F' then
+      found = true
+      assert(item.bufnr == bufnr, 'expected sigil F to resolve to loaded buffer')
+      assert(item.text == 'function M.is_linux()', 'expected line preview from loaded buffer')
+    end
+  end
+
+  assert(found, 'expected to find sigil F')
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+end)
+
 print('All picker tests passed')

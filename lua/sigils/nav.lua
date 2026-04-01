@@ -4,10 +4,12 @@ local util = require('sigils.util')
 local M = {}
 
 local config = {}
+local pinned_index = 0
 
 ---@param cfg table
 function M.setup(cfg)
   config = cfg
+  pinned_index = 0
 end
 
 --- Jump to next mark below cursor in buffer
@@ -106,6 +108,48 @@ function M.smart_jump(char)
   end
 
   return { jumped = true, stale = stale }
+end
+
+local function jump_pinned(step)
+  local files = state.get_pinned_files()
+  if #files == 0 then
+    return false
+  end
+
+  if pinned_index <= 0 or pinned_index > #files then
+    local cur = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ':p')
+    for i, path in ipairs(files) do
+      if path == cur then
+        pinned_index = i
+        break
+      end
+    end
+    if pinned_index <= 0 or pinned_index > #files then
+      pinned_index = 1
+    end
+  end
+
+  pinned_index = pinned_index + step
+  if pinned_index > #files then
+    pinned_index = config.cyclic and 1 or #files
+  elseif pinned_index < 1 then
+    pinned_index = config.cyclic and #files or 1
+  end
+
+  local target = files[pinned_index]
+  if target and target ~= '' then
+    vim.cmd('edit ' .. vim.fn.fnameescape(target))
+    return true
+  end
+  return false
+end
+
+function M.next_pinned()
+  return jump_pinned(1)
+end
+
+function M.prev_pinned()
+  return jump_pinned(-1)
 end
 
 return M

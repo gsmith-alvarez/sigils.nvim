@@ -52,8 +52,9 @@ Uppercase marks are restored automatically when their files are read back into
 Neovim. Use the quote router with `'A` through `'Z` to jump through the sigil
 path and get stale warnings when content has changed.
 
-The picker presents a collection-style list with counts, badges, and actions for
-jump, delete, annotate, and rebake.
+The picker presents a collection-style list grouped by directory and file, with
+left status markers, middle annotation/symbol text, and right line/state info.
+Actions support jump, delete, annotate, and rebake.
 
 
 API                                                             *sigils-api*
