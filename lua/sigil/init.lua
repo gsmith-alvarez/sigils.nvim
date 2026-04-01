@@ -1,8 +1,8 @@
-local state = require('marks.state')
-local signs = require('marks.signs')
-local nav = require('marks.nav')
-local picker = require('marks.picker')
-local util = require('marks.util')
+local state = require('sigil.state')
+local signs = require('sigil.signs')
+local nav = require('sigil.nav')
+local picker = require('sigil.picker')
+local util = require('sigil.util')
 
 local M = {}
 
@@ -88,7 +88,7 @@ local function setup_autocmds()
   if augroup then
     vim.api.nvim_del_augroup_by_id(augroup)
   end
-  augroup = vim.api.nvim_create_augroup('marks_nvim', { clear = true })
+  augroup = vim.api.nvim_create_augroup('sigil_nvim', { clear = true })
 
   vim.api.nvim_create_autocmd('BufEnter', {
     group = augroup,

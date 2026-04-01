@@ -1,4 +1,4 @@
-# marks.nvim
+# sigil.nvim
 
 Personal marks plugin for Neovim 0.12+. Event-driven sign rendering, mark annotations,
 and optional snacks.nvim picker integration.
@@ -8,7 +8,7 @@ and optional snacks.nvim picker integration.
 ```lua
 -- lazy.nvim
 {
-  'your-username/marks.nvim',
+  'your-username/sigil.nvim',
   event = 'BufReadPost',
   opts = {},
 }
@@ -17,7 +17,7 @@ and optional snacks.nvim picker integration.
 ## Configuration
 
 ```lua
-require('marks').setup({
+require('sigil').setup({
   builtin_marks = { '.', '^' },
   cyclic = true,
   notify = true,
@@ -52,19 +52,19 @@ Set `keymaps = false` to disable all default keymaps.
 
 | Function | Description |
 |----------|-------------|
-| `marks.set(char?)` | Set mark at cursor (prompts if no char) |
-| `marks.set_next()` | Auto-assign next available mark |
-| `marks.toggle()` | Toggle mark on current line |
-| `marks.delete(char)` | Delete specific mark |
-| `marks.delete_line()` | Delete all marks on current line |
-| `marks.delete_buf()` | Delete all marks in buffer |
-| `marks.next()` | Jump to next mark |
-| `marks.prev()` | Jump to previous mark |
-| `marks.annotate(char?)` | Add/edit annotation |
-| `marks.pick(opts?)` | Open snacks.picker |
-| `marks.preview()` | Preview mark in float |
-| `marks.refresh()` | Force refresh signs |
-| `marks.toggle_signs()` | Toggle sign display |
+| `sigil.set(char?)` | Set mark at cursor (prompts if no char) |
+| `sigil.set_next()` | Auto-assign next available mark |
+| `sigil.toggle()` | Toggle mark on current line |
+| `sigil.delete(char)` | Delete specific mark |
+| `sigil.delete_line()` | Delete all marks on current line |
+| `sigil.delete_buf()` | Delete all marks in buffer |
+| `sigil.next()` | Jump to next mark |
+| `sigil.prev()` | Jump to previous mark |
+| `sigil.annotate(char?)` | Add/edit annotation |
+| `sigil.pick(opts?)` | Open snacks.picker |
+| `sigil.preview()` | Preview mark in float |
+| `sigil.refresh()` | Force refresh signs |
+| `sigil.toggle_signs()` | Toggle sign display |
 
 ## Keymaps
 

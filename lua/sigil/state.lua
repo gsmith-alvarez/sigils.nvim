@@ -1,4 +1,4 @@
-local util = require('marks.util')
+local util = require('sigil.util')
 
 local M = {}
 

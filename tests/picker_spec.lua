@@ -10,13 +10,13 @@ local function test(name, fn)
 end
 
 test('picker module loads without snacks', function()
-  local picker = require('marks.picker')
+  local picker = require('sigil.picker')
   assert(picker ~= nil)
 end)
 
 test('build_items returns mark entries for buffer scope', function()
-  local state = require('marks.state')
-  local picker = require('marks.picker')
+  local state = require('sigil.state')
+  local picker = require('sigil.picker')
   state.reset()
 
   local bufnr = vim.api.nvim_create_buf(true, false)
@@ -46,8 +46,8 @@ test('build_items returns mark entries for buffer scope', function()
 end)
 
 test('build_items includes annotation when present', function()
-  local state = require('marks.state')
-  local picker = require('marks.picker')
+  local state = require('sigil.state')
+  local picker = require('sigil.picker')
   state.reset()
 
   local bufnr = vim.api.nvim_create_buf(true, false)
@@ -82,7 +82,7 @@ test('build_items includes annotation when present', function()
 end)
 
 test('marks function warns when snacks not available', function()
-  local picker = require('marks.picker')
+  local picker = require('sigil.picker')
   local warned = false
   local orig_notify = vim.notify
   vim.notify = function(msg, level)

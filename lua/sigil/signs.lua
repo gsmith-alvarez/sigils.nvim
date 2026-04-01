@@ -1,9 +1,9 @@
-local state = require('marks.state')
-local util = require('marks.util')
+local state = require('sigil.state')
+local util = require('sigil.util')
 
 local M = {}
 
-local ns = vim.api.nvim_create_namespace('marks_signs')
+local ns = vim.api.nvim_create_namespace('sigil_signs')
 local config = {}
 local attached_bufs = {}
 

@@ -11,7 +11,7 @@ end
 
 -- Cache tests
 test('get_marks returns table for valid buffer', function()
-  local state = require('marks.state')
+  local state = require('sigil.state')
   state.reset()
   local bufnr = vim.api.nvim_create_buf(true, false)
   vim.api.nvim_set_current_buf(bufnr)
@@ -29,7 +29,7 @@ test('get_marks returns table for valid buffer', function()
 end)
 
 test('get_marks returns empty table for buffer with no marks', function()
-  local state = require('marks.state')
+  local state = require('sigil.state')
   state.reset()
   local bufnr = vim.api.nvim_create_buf(true, false)
   vim.api.nvim_set_current_buf(bufnr)
@@ -40,7 +40,7 @@ test('get_marks returns empty table for buffer with no marks', function()
   assert(type(marks) == 'table', 'expected table')
   local letter_count = 0
   for char, _ in pairs(marks) do
-    if require('marks.util').is_letter(char) then
+    if require('sigil.util').is_letter(char) then
       letter_count = letter_count + 1
     end
   end
@@ -50,7 +50,7 @@ test('get_marks returns empty table for buffer with no marks', function()
 end)
 
 test('invalidate causes rescan on next get_marks', function()
-  local state = require('marks.state')
+  local state = require('sigil.state')
   state.reset()
   local bufnr = vim.api.nvim_create_buf(true, false)
   vim.api.nvim_set_current_buf(bufnr)
@@ -60,7 +60,7 @@ test('invalidate causes rescan on next get_marks', function()
   local marks1 = state.get_marks(bufnr)
   local count1 = 0
   for char, _ in pairs(marks1) do
-    if require('marks.util').is_letter(char) then count1 = count1 + 1 end
+    if require('sigil.util').is_letter(char) then count1 = count1 + 1 end
   end
 
   vim.api.nvim_win_set_cursor(0, { 1, 0 })
@@ -70,7 +70,7 @@ test('invalidate causes rescan on next get_marks', function()
   local marks_stale = state.get_marks(bufnr)
   local count_stale = 0
   for char, _ in pairs(marks_stale) do
-    if require('marks.util').is_letter(char) then count_stale = count_stale + 1 end
+    if require('sigil.util').is_letter(char) then count_stale = count_stale + 1 end
   end
   assert(count_stale == count1, 'cache should still be stale')
 
@@ -84,7 +84,7 @@ test('invalidate causes rescan on next get_marks', function()
 end)
 
 test('clear removes buffer from cache', function()
-  local state = require('marks.state')
+  local state = require('sigil.state')
   state.reset()
   local bufnr = vim.api.nvim_create_buf(true, false)
   vim.api.nvim_set_current_buf(bufnr)
@@ -101,7 +101,7 @@ end)
 
 -- Annotation tests
 test('set_annotation and get_annotation roundtrip', function()
-  local state = require('marks.state')
+  local state = require('sigil.state')
   state.reset()
   local bufnr = vim.api.nvim_create_buf(true, false)
   vim.api.nvim_buf_set_name(bufnr, '/tmp/test_project/foo.lua')
@@ -114,7 +114,7 @@ test('set_annotation and get_annotation roundtrip', function()
 end)
 
 test('get_annotation returns nil when no annotation exists', function()
-  local state = require('marks.state')
+  local state = require('sigil.state')
   state.reset()
   local bufnr = vim.api.nvim_create_buf(true, false)
   vim.api.nvim_buf_set_name(bufnr, '/tmp/test_project/bar.lua')
@@ -126,7 +126,7 @@ test('get_annotation returns nil when no annotation exists', function()
 end)
 
 test('set_annotation with nil text deletes annotation', function()
-  local state = require('marks.state')
+  local state = require('sigil.state')
   state.reset()
   local bufnr = vim.api.nvim_create_buf(true, false)
   vim.api.nvim_buf_set_name(bufnr, '/tmp/test_project/baz.lua')
@@ -141,7 +141,7 @@ end)
 
 -- Persistence tests
 test('save and load annotations roundtrip', function()
-  local state = require('marks.state')
+  local state = require('sigil.state')
   state.reset()
 
   local test_dir = vim.fn.tempname()

@@ -22,13 +22,13 @@ local default_config = {
 }
 
 test('signs module loads', function()
-  local signs = require('marks.signs')
+  local signs = require('sigil.signs')
   assert(signs ~= nil)
 end)
 
 test('refresh places extmarks for marks', function()
-  local signs = require('marks.signs')
-  local state = require('marks.state')
+  local signs = require('sigil.signs')
+  local state = require('sigil.state')
   state.reset()
   signs.setup(default_config)
 
@@ -41,7 +41,7 @@ test('refresh places extmarks for marks', function()
   state.invalidate(bufnr)
   signs.refresh(bufnr)
 
-  local ns = vim.api.nvim_create_namespace('marks_signs')
+  local ns = vim.api.nvim_create_namespace('sigil_signs')
   local extmarks = vim.api.nvim_buf_get_extmarks(bufnr, ns, 0, -1, { details = true })
   assert(#extmarks > 0, 'expected at least one extmark, got ' .. #extmarks)
 
@@ -59,8 +59,8 @@ test('refresh places extmarks for marks', function()
 end)
 
 test('refresh clears old extmarks before placing new ones', function()
-  local signs = require('marks.signs')
-  local state = require('marks.state')
+  local signs = require('sigil.signs')
+  local state = require('sigil.state')
   state.reset()
   signs.setup(default_config)
 
@@ -76,7 +76,7 @@ test('refresh clears old extmarks before placing new ones', function()
   state.invalidate(bufnr)
   signs.refresh(bufnr)
 
-  local ns = vim.api.nvim_create_namespace('marks_signs')
+  local ns = vim.api.nvim_create_namespace('sigil_signs')
   local extmarks = vim.api.nvim_buf_get_extmarks(bufnr, ns, 0, -1, { details = true })
 
   local letter_signs = 0
@@ -92,8 +92,8 @@ test('refresh clears old extmarks before placing new ones', function()
 end)
 
 test('refresh skips excluded buffers', function()
-  local signs = require('marks.signs')
-  local state = require('marks.state')
+  local signs = require('sigil.signs')
+  local state = require('sigil.state')
   state.reset()
 
   local config = vim.deepcopy(default_config)
@@ -104,7 +104,7 @@ test('refresh skips excluded buffers', function()
 
   signs.refresh(bufnr)
 
-  local ns = vim.api.nvim_create_namespace('marks_signs')
+  local ns = vim.api.nvim_create_namespace('sigil_signs')
   local extmarks = vim.api.nvim_buf_get_extmarks(bufnr, ns, 0, -1, {})
   assert(#extmarks == 0, 'expected no extmarks on excluded buffer')
 
@@ -112,8 +112,8 @@ test('refresh skips excluded buffers', function()
 end)
 
 test('refresh does nothing when signs disabled', function()
-  local signs = require('marks.signs')
-  local state = require('marks.state')
+  local signs = require('sigil.signs')
+  local state = require('sigil.state')
   state.reset()
 
   local config = vim.deepcopy(default_config)
@@ -128,7 +128,7 @@ test('refresh does nothing when signs disabled', function()
   state.invalidate(bufnr)
   signs.refresh(bufnr)
 
-  local ns = vim.api.nvim_create_namespace('marks_signs')
+  local ns = vim.api.nvim_create_namespace('sigil_signs')
   local extmarks = vim.api.nvim_buf_get_extmarks(bufnr, ns, 0, -1, {})
   assert(#extmarks == 0, 'expected no extmarks when signs disabled')
 

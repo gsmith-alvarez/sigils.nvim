@@ -10,13 +10,13 @@ local function test(name, fn)
 end
 
 test('marks module loads', function()
-  local marks = require('marks')
+  local marks = require('sigil')
   assert(marks ~= nil)
   assert(type(marks.setup) == 'function')
 end)
 
 test('setup merges config with defaults', function()
-  local marks = require('marks')
+  local marks = require('sigil')
   marks.setup({
     cyclic = false,
     notify = false,
@@ -26,7 +26,7 @@ test('setup merges config with defaults', function()
 end)
 
 test('setup with default config does not error', function()
-  local marks = require('marks')
+  local marks = require('sigil')
   marks.setup({
     keymaps = false,
   })
@@ -34,7 +34,7 @@ test('setup with default config does not error', function()
 end)
 
 test('public API functions exist', function()
-  local marks = require('marks')
+  local marks = require('sigil')
   marks.setup({ keymaps = false })
 
   assert(type(marks.set) == 'function', 'missing set')
@@ -53,7 +53,7 @@ test('public API functions exist', function()
 end)
 
 test('set_next places a mark and refreshes', function()
-  local marks = require('marks')
+  local marks = require('sigil')
   marks.setup({ keymaps = false, notify = false })
 
   local bufnr = vim.api.nvim_create_buf(true, false)
@@ -72,7 +72,7 @@ test('set_next places a mark and refreshes', function()
 end)
 
 test('delete removes a mark', function()
-  local marks = require('marks')
+  local marks = require('sigil')
   marks.setup({ keymaps = false, notify = false })
 
   local bufnr = vim.api.nvim_create_buf(true, false)
@@ -91,7 +91,7 @@ test('delete removes a mark', function()
 end)
 
 test('delete_line removes all marks on current line', function()
-  local marks = require('marks')
+  local marks = require('sigil')
   marks.setup({ keymaps = false, notify = false })
 
   local bufnr = vim.api.nvim_create_buf(true, false)
@@ -113,7 +113,7 @@ test('delete_line removes all marks on current line', function()
 end)
 
 test('toggle places mark if none on line, removes if present', function()
-  local marks = require('marks')
+  local marks = require('sigil')
   marks.setup({ keymaps = false, notify = false })
 
   local bufnr = vim.api.nvim_create_buf(true, false)
@@ -124,12 +124,12 @@ test('toggle places mark if none on line, removes if present', function()
 
   -- First toggle: should place a mark
   marks.toggle()
-  local state = require('marks.state')
+  local state = require('sigil.state')
   state.invalidate(bufnr)
   local m = state.get_marks(bufnr)
   local has_mark = false
   for char, data in pairs(m) do
-    if require('marks.util').is_lower(char) and data.line == 1 then
+    if require('sigil.util').is_lower(char) and data.line == 1 then
       has_mark = true
     end
   end
@@ -141,7 +141,7 @@ test('toggle places mark if none on line, removes if present', function()
   m = state.get_marks(bufnr)
   has_mark = false
   for char, data in pairs(m) do
-    if require('marks.util').is_lower(char) and data.line == 1 then
+    if require('sigil.util').is_lower(char) and data.line == 1 then
       has_mark = true
     end
   end
