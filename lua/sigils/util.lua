@@ -76,4 +76,16 @@ function M.relative_path(absolute, root)
   return absolute
 end
 
+--- Get the text content of a specific line in a buffer
+---@param bufnr integer
+---@param line integer 1-indexed line number
+---@return string|nil
+function M.get_line_content(bufnr, line)
+  if not vim.api.nvim_buf_is_valid(bufnr) then return nil end
+  local count = vim.api.nvim_buf_line_count(bufnr)
+  if line < 1 or line > count then return nil end
+  local lines = vim.api.nvim_buf_get_lines(bufnr, line - 1, line, false)
+  return lines[1]
+end
+
 return M

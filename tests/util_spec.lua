@@ -112,4 +112,32 @@ test('relative_path handles trailing slash', function()
   assert(rel == 'lua/foo.lua', 'expected lua/foo.lua, got ' .. tostring(rel))
 end)
 
+test('get_line_content returns line text', function()
+  local util = require('sigils.util')
+  local bufnr = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { 'first line', 'second line', 'third line' })
+
+  assert(util.get_line_content(bufnr, 1) == 'first line', 'expected "first line"')
+  assert(util.get_line_content(bufnr, 2) == 'second line', 'expected "second line"')
+  assert(util.get_line_content(bufnr, 3) == 'third line', 'expected "third line"')
+
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+end)
+
+test('get_line_content returns nil for out-of-range line', function()
+  local util = require('sigils.util')
+  local bufnr = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { 'one', 'two' })
+
+  assert(util.get_line_content(bufnr, 999) == nil, 'expected nil for line 999')
+  assert(util.get_line_content(bufnr, 0) == nil, 'expected nil for line 0')
+
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+end)
+
+test('get_line_content returns nil for invalid buffer', function()
+  local util = require('sigils.util')
+  assert(util.get_line_content(99999, 1) == nil, 'expected nil for invalid bufnr')
+end)
+
 print('All util tests passed')
