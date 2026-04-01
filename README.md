@@ -38,6 +38,7 @@ require('sigils').setup({
   excluded_buftypes = { 'nofile', 'terminal', 'prompt' },
   keymaps = {
     set_next     = { '<leader>ms', 'Set next available mark' },
+    toggle_file  = { '<leader>mf', 'Toggle current file in project list' },
     toggle       = { '<leader>mt', 'Toggle mark at cursor' },
     annotate     = { '<leader>ma', 'Annotate mark at cursor' },
     delete_line  = { '<leader>md', 'Delete marks on line' },
@@ -61,6 +62,7 @@ Set `keymaps = false` to disable all default keymaps.
 |----------|-------------|
 | `sigils.set(char?)` | Set mark at cursor (prompts if no char) |
 | `sigils.set_next()` | Auto-assign next available mark |
+| `sigils.toggle_file()` | Toggle current file in persistent project list |
 | `sigils.toggle()` | Toggle mark on current line |
 | `sigils.delete(char)` | Delete specific mark |
 | `sigils.delete_line()` | Delete all marks on current line |
@@ -79,6 +81,7 @@ Set `keymaps = false` to disable all default keymaps.
 | Key | Action |
 |-----|--------|
 | `<leader>ms` | Set next available mark |
+| `<leader>mf` | Toggle current file in project list |
 | `<leader>mt` | Toggle mark at cursor |
 | `<leader>ma` | Annotate mark at cursor |
 | `<leader>md` | Delete marks on line |
@@ -91,17 +94,30 @@ Set `keymaps = false` to disable all default keymaps.
 | `<leader>mS` | Toggle sign display |
 | `<leader>mr` | Rebake stale sigil at cursor |
 
-## Sigils
+## Sigils (A-Z persistence)
 
 Uppercase marks are persisted per project as sigils. Each sigil stores its file
 path relative to the project root, the line number, the optional note, the
 optional symbol context, and a content snapshot for stale detection.
 
 - Storage: `<git_root>/.nvim/sigils.json`
-- Restore: sigils are restored when files are read back into Neovim
+- Restore: lazy restore on `BufReadPost` plus startup/session catch-up for already loaded buffers
 - Smart routing: typing `'A` through `'Z` uses the sigil-aware jump path
+- Validation: malformed persisted sigil entries are ignored on load
+- Root switching: entering a file from a different git root saves current state and loads the new root state
 
-Lowercase marks remain native Vim marks and are not persisted by sigils.
+Lowercase marks remain native/volatile and are never persisted as sigils.
+
+## Project file list (`<leader>mf`)
+
+`sigils.toggle_file()` adds/removes the current file from a persistent, project-scoped list.
+
+- Storage field: `project_files` in `<git_root>/.nvim/sigils.json`
+- Stable entry shape: `{ id, file, line, content, note, symbol }`
+- Identity normalization:
+  - inside project root => root-relative path
+  - outside root => absolute path fallback
+- Rehydration: entries refresh lazily on `BufReadPost` and track staleness via stored `content`
 
 ## Annotations
 
@@ -115,8 +131,10 @@ entry in the project JSON file.
 ## Smart router
 
 The router intercepts uppercase mark jumps and sends them through sigils'
-project-aware lookup so stale entries can be detected before jump time. Lowercase
-marks continue to use native Vim behavior.
+project-aware lookup so stale entries can be detected before jump time.
+
+- `'A`..`'Z`: sigil-aware jump (cross-file if needed)
+- `'a`..`'z`: current-buffer local jump path (never cross-buffer)
 
 Use `sigils.rebake()` to refresh an uppercase sigil from the current cursor
 position when the stored line has drifted.
@@ -130,6 +148,14 @@ from the list.
 Entries are grouped by directory and file, with per-mark rows that include a
 left status marker, a middle annotation/symbol text column, and right-side line
 and stale state details.
+
+## Navigation behavior
+
+- `<leader>m]` / `<leader>m[` prefer nearest mark in current buffer.
+- At buffer edges, they cycle through loaded buffers that contain marks.
+- On cross-buffer jump:
+  - `m]` lands on the top-most mark in target buffer
+  - `m[` lands on the bottom-most mark in target buffer
 
 ## Dependencies
 

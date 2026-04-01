@@ -14,6 +14,7 @@ sigils.nvim manages Neovim marks with a split model:
 - lowercase `a-z` marks stay native and volatile
 - uppercase `A-Z` marks become project-scoped sigils
 - sigils persist to `<git_root>/.nvim/sigils.json`
+- persistent project file entries are available via `<leader>mf`
 - stale sigils are detected from stored content snapshots
 - the quote router can intercept uppercase jumps and restore sigils on read
 
@@ -44,6 +45,7 @@ USAGE                                                         *sigils-usage*
 Common workflows:
 
 - `set_next()` places the next available lowercase mark
+- `toggle_file()` adds/removes current file in the project list
 - `toggle()` adds or removes a lowercase mark on the current line
 - `pick()` opens the snacks picker for buffer, project, or all marks
 - `rebake()` refreshes a stale uppercase sigil from the current cursor position
@@ -52,15 +54,27 @@ Uppercase marks are restored automatically when their files are read back into
 Neovim. Use the quote router with `'A` through `'Z` to jump through the sigil
 path and get stale warnings when content has changed.
 
+The quote router keeps lowercase `'a`..`'z` jumps local to the current buffer.
+
 The picker presents a collection-style list grouped by directory and file, with
 left status markers, middle annotation/symbol text, and right line/state info.
 Actions support jump, delete, annotate, and rebake.
+
+Project root changes are handled explicitly on `BufEnter`: sigils saves old root
+state, switches context, and loads state for the new root so entries do not
+leak between repositories.
+
+Project file entries are persisted as stable objects:
+`{ id, file, line, content, note, symbol }`
+with identity normalized to root-relative paths inside a repo and absolute paths
+for outside files.
 
 
 API                                                             *sigils-api*
 
 - `sigils.set(char?)`
 - `sigils.set_next()`
+- `sigils.toggle_file()`
 - `sigils.toggle()`
 - `sigils.delete(char)`
 - `sigils.delete_line()`
@@ -80,6 +94,7 @@ KEYMAPS                                                       *sigils-keymaps*
 Default mappings from `require('sigils').setup({ keymaps = ... })`:
 
 - `<leader>ms` set next available mark
+- `<leader>mf` toggle current file in project list
 - `<leader>mt` toggle mark at cursor
 - `<leader>ma` annotate mark at cursor
 - `<leader>md` delete marks on line
