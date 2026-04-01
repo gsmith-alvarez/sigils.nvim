@@ -1,1 +1,0 @@
-{"local_annotations":{"buf:8::a":"line note"},"sigils":{"D":{"note":"upper note","line":1,"content":"hello\\n","file":"annotate_upper.lua"},"A":{"content":"new target","line":2,"file":"rebake.lua"}},"project_files":[],"version":4}
