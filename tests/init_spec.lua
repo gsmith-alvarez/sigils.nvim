@@ -201,4 +201,36 @@ test('rebake updates golem at new position', function()
   vim.fn.delete(test_root, 'rf')
 end)
 
+test('set_next rejects if line already has a mark', function()
+  local marks = require('sigils')
+  marks.setup({ keymaps = false, notify = false })
+
+  local bufnr = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_set_current_buf(bufnr)
+  vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { 'line 1', 'line 2', 'line 3' })
+  vim.cmd('delmarks a-z')
+
+  -- Place first mark on line 1
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  marks.set_next()
+
+  -- Try to set another mark on same line
+  marks.set_next()
+
+  -- Should only have one mark on line 1
+  local state = require('sigils.state')
+  state.invalidate(bufnr)
+  local m = state.get_marks(bufnr)
+  local count_on_line1 = 0
+  for char, data in pairs(m) do
+    if require('sigils.util').is_lower(char) and data.line == 1 then
+      count_on_line1 = count_on_line1 + 1
+    end
+  end
+  assert(count_on_line1 == 1, 'expected exactly 1 mark on line 1, got ' .. count_on_line1)
+
+  vim.cmd('delmarks a-z')
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+end)
+
 print('All init tests passed')

@@ -252,6 +252,17 @@ end
 function M.set_next()
     local bufnr = vim.api.nvim_get_current_buf()
     state.invalidate(bufnr)
+
+    -- Check if current line already has a mark
+    local cur_line = vim.api.nvim_win_get_cursor(0)[1]
+    local marks = state.get_marks(bufnr)
+    for char, data in pairs(marks) do
+        if util.is_letter(char) and data.line == cur_line then
+            notify('Line already has a mark `' .. char .. '`', vim.log.levels.WARN)
+            return
+        end
+    end
+
     local char = next_available_mark(bufnr)
     if not char then
         notify('No available marks (a-z all used)', vim.log.levels.WARN)
