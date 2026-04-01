@@ -38,17 +38,6 @@ local function item_label(item)
 end
 
 local function item_display_path(item)
-  if item.kind == 'pinned' then
-    local root = state.get_project_root()
-    if root then
-      local rel = util.relative_path(item.abs_file or item.file, root)
-      if rel and rel ~= '' then
-        return rel
-      end
-    end
-    return item.file
-  end
-
   if is_sigil_item(item) then
     return item.file
   end
@@ -277,7 +266,6 @@ function M.build_items(opts)
   -- Add sigil marks (A-Z) from persisted state
   local all_sigils = state.get_all_sigils()
   local root = state.get_project_root()
-  local pinned = state.get_pinned_files()
 
   for char, sigil in pairs(all_sigils) do
     local abs_path = sigil.file
@@ -328,37 +316,6 @@ function M.build_items(opts)
     })
   end
 
-  -- Add pinned file entries (collection manager view)
-  local pinned_lookup = {}
-  for _, p in ipairs(pinned) do
-    pinned_lookup[p] = true
-  end
-
-  for _, path in ipairs(pinned) do
-    local normalized = vim.fn.fnamemodify(path, ':p')
-    local pbuf = nil
-    for _, b in ipairs(vim.api.nvim_list_bufs()) do
-      if vim.api.nvim_buf_is_loaded(b) and vim.fn.fnamemodify(vim.api.nvim_buf_get_name(b), ':p') == normalized then
-        pbuf = b
-        break
-      end
-    end
-    local label = root and util.relative_path(normalized, root) or normalized
-    table.insert(items, {
-      mark = '•',
-      line = 1,
-      col = 0,
-      file = label,
-      abs_file = normalized,
-      bufnr = pbuf,
-      text = '',
-      annotation = nil,
-      stale = false,
-      is_sigil = false,
-      kind = 'pinned',
-      loaded = pbuf ~= nil,
-    })
-  end
 
   table.sort(items, function(a, b)
     if a.file ~= b.file then return a.file < b.file end
@@ -424,9 +381,9 @@ function M.marks(opts)
       end)
 
       for _, item in ipairs(file_items) do
-        local icon = item.kind == 'pinned' and '★' or (is_sigil_item(item) and '◆' or '●')
+        local icon = is_sigil_item(item) and '◆' or '●'
         local mid_chunks, mid_used = middle_column(item, middle_width)
-        local state_label = item.kind == 'pinned' and 'pinned' or (item.stale and 'stale' or (is_sigil_item(item) and 'sigil' or 'local'))
+        local state_label = item.stale and 'stale' or (is_sigil_item(item) and 'sigil' or 'local')
 
         table.insert(entries, {
           file = item.file,

@@ -107,6 +107,15 @@ test('set_sigil and get_sigil roundtrip', function()
   assert(g.content == 'fn main()', 'expected content "fn main()"')
 end)
 
+test('set_sigil ignores lowercase marks to keep local marks volatile', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  state.set_sigil('a', { file = 'local.lua', line = 1, note = 'should not persist' })
+  assert(state.get_sigil('a') == nil, 'lowercase mark must not be persisted as sigil')
+  assert(state.get_all_sigils()['a'] == nil, 'lowercase key must not exist in sigils table')
+end)
+
 test('get_sigil returns nil for unset mark', function()
   local state = require('sigils.state')
   state.reset()
@@ -121,6 +130,15 @@ test('delete_sigil removes entry', function()
   assert(state.get_sigil('B') ~= nil, 'sigil B should exist')
   state.delete_sigil('B')
   assert(state.get_sigil('B') == nil, 'sigil B should be deleted')
+end)
+
+test('delete_sigil ignores lowercase marks', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  state.set_sigil('A', { file = 'a.lua', line = 1 })
+  state.delete_sigil('a')
+  assert(state.get_sigil('A') ~= nil, 'lowercase delete must not affect uppercase sigils')
 end)
 
 test('get_all_sigils returns full table', function()
@@ -272,6 +290,38 @@ test('update_sigil_from_mark preserves existing note', function()
   vim.fn.delete(test_root, 'rf')
 end)
 
+test('update_sigil_from_mark keeps absolute file path when outside project root', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  local project_root = vim.fn.tempname()
+  vim.fn.mkdir(project_root, 'p')
+  state.set_project_root(project_root)
+
+  local external_root = vim.fn.tempname()
+  vim.fn.mkdir(external_root, 'p')
+  local filepath = external_root .. '/outside.lua'
+  local f = io.open(filepath, 'w')
+  f:write('alpha\nbeta\n')
+  f:close()
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(filepath))
+  local bufnr = vim.api.nvim_get_current_buf()
+  vim.api.nvim_win_set_cursor(0, { 2, 0 })
+  vim.cmd('normal! mQ')
+
+  state.update_sigil_from_mark('Q', bufnr)
+  local g = state.get_sigil('Q')
+  assert(g ~= nil, 'sigil Q should exist')
+  assert(vim.startswith(g.file, '/'), 'file should remain absolute when outside root')
+  assert(vim.fn.fnamemodify(g.file, ':p') == vim.fn.fnamemodify(filepath, ':p'), 'absolute path mismatch')
+
+  vim.cmd('delmarks Q')
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+  vim.fn.delete(project_root, 'rf')
+  vim.fn.delete(external_root, 'rf')
+end)
+
 test('restore_sigils sets vim marks', function()
   local state = require('sigils.state')
   state.reset()
@@ -299,6 +349,36 @@ test('restore_sigils sets vim marks', function()
   vim.cmd('delmarks A')
   vim.api.nvim_buf_delete(bufnr, { force = true })
   vim.fn.delete(test_root, 'rf')
+end)
+
+test('restore_sigils is isolated by project root relative paths', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  local root1 = vim.fn.tempname()
+  local root2 = vim.fn.tempname()
+  vim.fn.mkdir(root1, 'p')
+  vim.fn.mkdir(root2, 'p')
+
+  local file1 = root1 .. '/main.lua'
+  local file2 = root2 .. '/main.lua'
+  local f1 = io.open(file1, 'w'); f1:write('r1\nr1\n'); f1:close()
+  local f2 = io.open(file2, 'w'); f2:write('r2\nr2\n'); f2:close()
+
+  state.set_project_root(root1)
+  state.set_sigil('A', { file = 'main.lua', line = 2, content = 'r1' })
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(file2))
+  local bufnr = vim.api.nvim_get_current_buf()
+  vim.cmd('delmarks A')
+  state.restore_sigils(bufnr)
+
+  local pos = vim.fn.getpos("'A")
+  assert(pos[2] == 0, 'sigil from root1 must not restore into root2 file')
+
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+  vim.fn.delete(root1, 'rf')
+  vim.fn.delete(root2, 'rf')
 end)
 
 test('get_annotation returns sigil note for A-Z', function()
@@ -386,34 +466,241 @@ test('local a-z annotation survives save/load roundtrip', function()
   vim.fn.delete(test_dir, 'rf')
 end)
 
-test('pinned files survive save/load roundtrip', function()
+test('project file list stores relative paths inside project root', function()
   local state = require('sigils.state')
   state.reset()
 
-  local test_dir = vim.fn.tempname()
-  local persist_file = test_dir .. '/.nvim/sigils.json'
-  vim.fn.mkdir(test_dir, 'p')
+  local root = vim.fn.tempname()
+  vim.fn.mkdir(root, 'p')
+  state.set_project_root(root)
 
-  local file1 = test_dir .. '/a.lua'
-  local file2 = test_dir .. '/b.lua'
-  local f1 = io.open(file1, 'w'); f1:write('a\n'); f1:close()
-  local f2 = io.open(file2, 'w'); f2:write('b\n'); f2:close()
+  local file = root .. '/src/main.lua'
+  vim.fn.mkdir(root .. '/src', 'p')
+  local f = io.open(file, 'w')
+  f:write('x\n')
+  f:close()
 
-  state.set_path(persist_file)
-  state.toggle_pinned_file(file1)
-  state.toggle_pinned_file(file2)
+  local bufnr = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_set_current_buf(bufnr)
+  vim.cmd('edit ' .. vim.fn.fnameescape(file))
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+
+  local added = state.toggle_project_file(file, bufnr)
+  assert(added == true, 'first toggle should add file')
+  local ids = state.get_project_file_identities()
+  assert(#ids == 1 and ids[1] == 'src/main.lua', 'expected root-relative identity')
+  local entries = state.get_project_entries()
+  assert(entries[1].id == 'src/main.lua', 'entry id should be stable identity')
+  assert(entries[1].file == 'src/main.lua', 'entry file should match identity')
+  assert(type(entries[1].line) == 'number', 'entry line should be present')
+  assert(entries[1].content ~= nil, 'entry content should be captured')
+  assert(state.is_project_file(file), 'file should be in project list')
+
+  local removed = state.toggle_project_file(file, bufnr)
+  assert(removed == false, 'second toggle should remove file')
+  assert(#state.get_project_file_identities() == 0, 'project list should be empty')
+
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+  vim.fn.delete(root, 'rf')
+end)
+
+test('project file list keeps absolute paths outside project root', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  local root = vim.fn.tempname()
+  local outside = vim.fn.tempname()
+  vim.fn.mkdir(root, 'p')
+  vim.fn.mkdir(outside, 'p')
+  state.set_project_root(root)
+
+  local file = outside .. '/other.lua'
+  local f = io.open(file, 'w')
+  f:write('y\n')
+  f:close()
+
+  state.toggle_project_file(file)
+  local ids = state.get_project_file_identities()
+  assert(#ids == 1 and vim.startswith(ids[1], '/'), 'expected absolute identity')
+  local files = state.get_project_files()
+  assert(vim.fn.fnamemodify(files[1], ':p') == vim.fn.fnamemodify(file, ':p'), 'absolute file resolution mismatch')
+
+  vim.fn.delete(root, 'rf')
+  vim.fn.delete(outside, 'rf')
+end)
+
+test('project file list survives save/load roundtrip', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  local root = vim.fn.tempname()
+  vim.fn.mkdir(root .. '/src', 'p')
+  state.set_project_root(root)
+  state.set_path(root .. '/.nvim/sigils.json')
+
+  local file = root .. '/src/keep.lua'
+  local f = io.open(file, 'w')
+  f:write('z\n')
+  f:close()
+
+  state.toggle_project_file(file)
   state.save()
 
   state.reset()
-  state.set_path(persist_file)
+  state.set_project_root(root)
+  state.set_path(root .. '/.nvim/sigils.json')
   state.load()
 
-  local pinned = state.get_pinned_files()
-  assert(#pinned == 2, 'expected 2 pinned files')
-  assert(state.is_pinned_file(file1), 'file1 should be pinned')
-  assert(state.is_pinned_file(file2), 'file2 should be pinned')
+  local ids = state.get_project_file_identities()
+  assert(#ids == 1 and ids[1] == 'src/keep.lua', 'project list identity should persist')
+  local entries = state.get_project_entries()
+  assert(entries[1].id == 'src/keep.lua', 'entry id should persist')
+  assert(entries[1].file == 'src/keep.lua', 'entry file should persist')
+  assert(type(entries[1].line) == 'number', 'entry line should persist')
+  assert(state.is_project_file(file), 'project file should persist')
 
-  vim.fn.delete(test_dir, 'rf')
+  vim.fn.delete(root, 'rf')
+end)
+
+test('load migrates legacy project_files string identities to stable entries', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  local root = vim.fn.tempname()
+  vim.fn.mkdir(root .. '/.nvim', 'p')
+  vim.fn.mkdir(root .. '/src', 'p')
+  local file = root .. '/src/legacy.lua'
+  local f = io.open(file, 'w'); f:write('legacy\n'); f:close()
+  local persist = root .. '/.nvim/sigils.json'
+
+  local raw = [[{"version":3,"project_files":["src/legacy.lua"]}]]
+  local out = io.open(persist, 'w')
+  out:write(raw)
+  out:close()
+
+  state.set_project_root(root)
+  state.set_path(persist)
+  state.load()
+
+  local entries = state.get_project_entries()
+  assert(#entries == 1, 'expected one migrated entry')
+  assert(entries[1].id == 'src/legacy.lua', 'migrated id mismatch')
+  assert(entries[1].file == 'src/legacy.lua', 'migrated file mismatch')
+  assert(entries[1].line == 1, 'migrated line should default to 1')
+  assert(entries[1].content == nil, 'migrated content should default nil')
+
+  vim.fn.delete(root, 'rf')
+end)
+
+test('rehydrate_project_entry updates content and reports stale mismatch', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  local root = vim.fn.tempname()
+  vim.fn.mkdir(root, 'p')
+  state.set_project_root(root)
+
+  local file = root .. '/rehydrate.lua'
+  local f = io.open(file, 'w')
+  f:write('old line\nnext\n')
+  f:close()
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(file))
+  local bufnr = vim.api.nvim_get_current_buf()
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  state.toggle_project_file(file, bufnr)
+
+  local entries = state.get_project_entries()
+  assert(entries[1].content == 'old line', 'initial content should be captured')
+
+  vim.api.nvim_buf_set_lines(bufnr, 0, 1, false, { 'new line' })
+  local result = state.rehydrate_project_entry(bufnr)
+  assert(result and result.matched == true, 'rehydrate should match entry')
+  assert(result.stale == true, 'rehydrate should detect stale content')
+
+  entries = state.get_project_entries()
+  assert(entries[1].content == 'new line', 'rehydrate should update stored content')
+
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+  vim.fn.delete(root, 'rf')
+end)
+
+test('set_sigil normalizes file identity by project root', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  local root = vim.fn.tempname()
+  local outside = vim.fn.tempname()
+  vim.fn.mkdir(root, 'p')
+  vim.fn.mkdir(outside, 'p')
+  state.set_project_root(root)
+
+  local inside_file = root .. '/lua/mod.lua'
+  vim.fn.mkdir(root .. '/lua', 'p')
+  local fi = io.open(inside_file, 'w'); fi:write('x\n'); fi:close()
+  local outside_file = outside .. '/ext.lua'
+  local fo = io.open(outside_file, 'w'); fo:write('y\n'); fo:close()
+
+  state.set_sigil('A', { file = inside_file, line = 1 })
+  state.set_sigil('B', { file = outside_file, line = 1 })
+
+  local a = state.get_sigil('A')
+  local b = state.get_sigil('B')
+  assert(a.file == 'lua/mod.lua', 'inside-root sigil file should be relative')
+  assert(vim.startswith(b.file, '/'), 'outside-root sigil file should be absolute')
+
+  vim.fn.delete(root, 'rf')
+  vim.fn.delete(outside, 'rf')
+end)
+
+test('load normalizes mixed legacy identities to current project root', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  local root = vim.fn.tempname()
+  vim.fn.mkdir(root .. '/.nvim', 'p')
+  vim.fn.mkdir(root .. '/src', 'p')
+  local persist = root .. '/.nvim/sigils.json'
+  local inside = root .. '/src/app.lua'
+  local f = io.open(inside, 'w'); f:write('z\n'); f:close()
+
+  local raw = [[{"version":3,"sigils":{"A":{"file":"]] .. inside .. [[","line":1}},"project_files":["]] .. inside .. [["]}]]
+  local out = io.open(persist, 'w')
+  out:write(raw)
+  out:close()
+
+  state.set_project_root(root)
+  state.set_path(persist)
+  state.load()
+
+  local a = state.get_sigil('A')
+  assert(a.file == 'src/app.lua', 'loaded sigil file should normalize to relative')
+  local ids = state.get_project_file_identities()
+  assert(#ids == 1 and ids[1] == 'src/app.lua', 'loaded project file identity should normalize to relative')
+
+  vim.fn.delete(root, 'rf')
+end)
+
+test('load drops invalid sigil entries with bad shape', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  local root = vim.fn.tempname()
+  vim.fn.mkdir(root .. '/.nvim', 'p')
+  local persist = root .. '/.nvim/sigils.json'
+  local raw = [[{"version":4,"sigils":{"A":{"line":"bad"},"B":{"file":"x.lua","line":2}}}]]
+  local out = io.open(persist, 'w')
+  out:write(raw)
+  out:close()
+
+  state.set_project_root(root)
+  state.set_path(persist)
+  state.load()
+
+  assert(state.get_sigil('A') == nil, 'invalid sigil A should be dropped')
+  assert(state.get_sigil('B') ~= nil, 'valid-ish sigil B should be kept')
+
+  vim.fn.delete(root, 'rf')
 end)
 
 test('content field survives save/load roundtrip', function()

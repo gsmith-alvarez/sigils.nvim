@@ -207,7 +207,38 @@ test('smart_jump returns stale=false when content matches', function()
   vim.fn.delete(test_root, 'rf')
 end)
 
-test('next_pinned cycles through pinned files', function()
+test('smart_jump handles absolute sigil file paths without prefixing project root', function()
+  local state = require('sigils.state')
+  local nav = require('sigils.nav')
+  state.reset()
+
+  local test_root = vim.fn.tempname()
+  vim.fn.mkdir(test_root, 'p')
+  state.set_project_root(test_root)
+
+  local external_root = vim.fn.tempname()
+  vim.fn.mkdir(external_root, 'p')
+  local external_file = external_root .. '/utils.lua'
+  local f = io.open(external_file, 'w')
+  f:write('line 1\nline 2\nline 3\n')
+  f:close()
+
+  state.set_sigil('Z', { file = external_file, line = 2, content = 'line 2' })
+  local result = nav.smart_jump('Z')
+
+  assert(result.jumped == true, 'expected jumped=true')
+  assert(vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ':p') == vim.fn.fnamemodify(external_file, ':p'),
+    'should open absolute sigil path directly')
+  assert(vim.api.nvim_win_get_cursor(0)[1] == 2, 'expected cursor on line 2')
+  assert(result.stale == false, 'expected stale=false')
+
+  vim.cmd('delmarks Z')
+  vim.api.nvim_buf_delete(vim.api.nvim_get_current_buf(), { force = true })
+  vim.fn.delete(test_root, 'rf')
+  vim.fn.delete(external_root, 'rf')
+end)
+
+test('jump_local only jumps within current buffer for lowercase marks', function()
   local state = require('sigils.state')
   local nav = require('sigils.nav')
   state.reset()
@@ -215,24 +246,110 @@ test('next_pinned cycles through pinned files', function()
 
   local root = vim.fn.tempname()
   vim.fn.mkdir(root, 'p')
-  local f1 = root .. '/p1.lua'
-  local f2 = root .. '/p2.lua'
-  local a = io.open(f1, 'w'); a:write('one\n'); a:close()
-  local b = io.open(f2, 'w'); b:write('two\n'); b:close()
-
-  state.toggle_pinned_file(f1)
-  state.toggle_pinned_file(f2)
+  local f1 = root .. '/jl1.lua'
+  local f2 = root .. '/jl2.lua'
+  local a = io.open(f1, 'w'); a:write('one\ntwo\nthree\n'); a:close()
+  local b = io.open(f2, 'w'); b:write('alpha\nbeta\ngamma\n'); b:close()
 
   vim.cmd('edit ' .. vim.fn.fnameescape(f1))
-  local moved = nav.next_pinned()
-  assert(moved == true, 'next_pinned should move')
-  assert(vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ':p') == vim.fn.fnamemodify(f2, ':p'), 'should jump to second pinned file')
+  local b1 = vim.api.nvim_get_current_buf()
+  vim.api.nvim_win_set_cursor(0, { 2, 0 })
+  vim.cmd('normal! ma')
+  state.invalidate(b1)
 
-  moved = nav.prev_pinned()
-  assert(moved == true, 'prev_pinned should move')
-  assert(vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ':p') == vim.fn.fnamemodify(f1, ':p'), 'should jump back to first pinned file')
+  vim.cmd('edit ' .. vim.fn.fnameescape(f2))
+  local b2 = vim.api.nvim_get_current_buf()
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  local moved = nav.jump_local('a', b2)
+  assert(moved == false, 'should not jump to mark from another buffer')
+  assert(vim.api.nvim_get_current_buf() == b2, 'buffer should remain current')
 
-  vim.api.nvim_buf_delete(vim.api.nvim_get_current_buf(), { force = true })
+  vim.cmd('buffer ' .. b1)
+  moved = nav.jump_local('a', b1)
+  assert(moved == true, 'should jump to local mark in current buffer')
+  local pos = vim.api.nvim_win_get_cursor(0)
+  assert(pos[1] == 2, 'expected jump to line 2 in current buffer')
+
+  vim.cmd('delmarks a-z')
+  vim.api.nvim_buf_delete(b1, { force = true })
+  vim.api.nvim_buf_delete(b2, { force = true })
+  vim.fn.delete(root, 'rf')
+end)
+
+test('next jumps to first mark in next loaded marked buffer at end', function()
+  local state = require('sigils.state')
+  local nav = require('sigils.nav')
+  state.reset()
+  nav.setup({ cyclic = true })
+
+  local root = vim.fn.tempname()
+  vim.fn.mkdir(root, 'p')
+  local f1 = root .. '/b1.lua'
+  local f2 = root .. '/b2.lua'
+  local a = io.open(f1, 'w'); a:write('one\ntwo\nthree\n'); a:close()
+  local b = io.open(f2, 'w'); b:write('a\nb\nc\nd\n'); b:close()
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(f1))
+  local b1 = vim.api.nvim_get_current_buf()
+  vim.api.nvim_win_set_cursor(0, { 3, 0 })
+  vim.cmd('normal! ma')
+  state.invalidate(b1)
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(f2))
+  local b2 = vim.api.nvim_get_current_buf()
+  vim.api.nvim_win_set_cursor(0, { 2, 0 })
+  vim.cmd('normal! mb')
+  state.invalidate(b2)
+
+  vim.cmd('buffer ' .. b1)
+  vim.api.nvim_win_set_cursor(0, { 3, 0 })
+  nav.next(b1)
+
+  assert(vim.api.nvim_get_current_buf() == b2, 'expected jump to next loaded marked buffer')
+  local pos = vim.api.nvim_win_get_cursor(0)
+  assert(pos[1] == 2, 'expected first mark in new buffer (line 2), got ' .. pos[1])
+
+  vim.cmd('delmarks a-z')
+  vim.api.nvim_buf_delete(b1, { force = true })
+  vim.api.nvim_buf_delete(b2, { force = true })
+  vim.fn.delete(root, 'rf')
+end)
+
+test('prev jumps to last mark in previous loaded marked buffer at top', function()
+  local state = require('sigils.state')
+  local nav = require('sigils.nav')
+  state.reset()
+  nav.setup({ cyclic = true })
+
+  local root = vim.fn.tempname()
+  vim.fn.mkdir(root, 'p')
+  local f1 = root .. '/x1.lua'
+  local f2 = root .. '/x2.lua'
+  local a = io.open(f1, 'w'); a:write('one\ntwo\nthree\nfour\n'); a:close()
+  local b = io.open(f2, 'w'); b:write('a\nb\nc\n'); b:close()
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(f1))
+  local b1 = vim.api.nvim_get_current_buf()
+  vim.api.nvim_win_set_cursor(0, { 4, 0 })
+  vim.cmd('normal! ma')
+  state.invalidate(b1)
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(f2))
+  local b2 = vim.api.nvim_get_current_buf()
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  vim.cmd('normal! mb')
+  state.invalidate(b2)
+
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  nav.prev(b2)
+
+  assert(vim.api.nvim_get_current_buf() == b1, 'expected jump to previous loaded marked buffer')
+  local pos = vim.api.nvim_win_get_cursor(0)
+  assert(pos[1] == 4, 'expected last mark in previous buffer (line 4), got ' .. pos[1])
+
+  vim.cmd('delmarks a-z')
+  vim.api.nvim_buf_delete(b1, { force = true })
+  vim.api.nvim_buf_delete(b2, { force = true })
   vim.fn.delete(root, 'rf')
 end)
 

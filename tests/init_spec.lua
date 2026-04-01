@@ -330,27 +330,110 @@ test('set with uppercase char notifies using sigil wording', function()
   vim.api.nvim_buf_delete(bufnr, { force = true })
 end)
 
-test('toggle_pin adds and removes current file', function()
+test('setup defaults persist path to <git_root>/.nvim/sigils.json', function()
+  package.loaded['sigils'] = nil
+  package.loaded['sigils.state'] = nil
+  local marks = require('sigils')
+  local state = require('sigils.state')
+
+  local captured = nil
+  local old_set_path = state.set_path
+  state.set_path = function(path)
+    captured = path
+    old_set_path(path)
+  end
+
+  marks.setup({ keymaps = false, notify = false })
+  state.set_path = old_set_path
+
+  local root = state.get_project_root()
+  assert(root ~= nil, 'project root should be detected')
+  local expected = vim.fn.fnamemodify(root .. '/.nvim/sigils.json', ':p')
+  local got = captured and vim.fn.fnamemodify(captured, ':p') or nil
+  assert(got == expected, 'persist path should default to <git_root>/.nvim/sigils.json')
+end)
+
+test('switches project context on BufEnter without leaking entries', function()
   local marks = require('sigils')
   marks.setup({ keymaps = false, notify = false })
   local state = require('sigils.state')
 
-  local test_root = vim.fn.tempname()
-  vim.fn.mkdir(test_root, 'p')
-  local file = test_root .. '/pin.lua'
-  local f = io.open(file, 'w')
-  f:write('x\n')
-  f:close()
+  local root1 = vim.fn.tempname()
+  local root2 = vim.fn.tempname()
+  vim.fn.mkdir(root1, 'p')
+  vim.fn.mkdir(root2, 'p')
+  vim.fn.mkdir(root1 .. '/.git', 'p')
+  vim.fn.mkdir(root2 .. '/.git', 'p')
+  local file1 = root1 .. '/repo1.lua'
+  local file2 = root2 .. '/repo2.lua'
+  local f1 = io.open(file1, 'w'); f1:write('one\n'); f1:close()
+  local f2 = io.open(file2, 'w'); f2:write('two\n'); f2:close()
 
-  vim.cmd('edit ' .. vim.fn.fnameescape(file))
-  marks.toggle_pin()
-  assert(state.is_pinned_file(file), 'file should be pinned after first toggle')
+  -- Seed root1 context + persist
+  state.reset()
+  state.set_project_root(root1)
+  state.set_path(root1 .. '/.nvim/sigils.json')
+  state.toggle_project_file(file1)
+  state.save()
 
-  marks.toggle_pin()
-  assert(not state.is_pinned_file(file), 'file should be unpinned after second toggle')
+  -- Seed root2 context + persist
+  state.reset()
+  state.set_project_root(root2)
+  state.set_path(root2 .. '/.nvim/sigils.json')
+  state.toggle_project_file(file2)
+  state.save()
+
+  -- Start in root1
+  state.reset()
+  state.set_project_root(root1)
+  state.set_path(root1 .. '/.nvim/sigils.json')
+  state.load()
+  assert(state.is_project_file(file1), 'root1 should contain file1 before switch')
+  assert(not state.is_project_file(file2), 'root1 should not contain file2 before switch')
+
+  -- Enter buffer from root2 and let BufEnter switch context
+  vim.cmd('edit ' .. vim.fn.fnameescape(file2))
+  vim.wait(50)
+
+  assert(vim.fn.fnamemodify(state.get_project_root(), ':p') == vim.fn.fnamemodify(root2, ':p'),
+    'project root should switch to root2 on BufEnter')
+  assert(state.is_project_file(file2), 'root2 should contain file2 after switch')
+  assert(not state.is_project_file(file1), 'file1 must not leak into root2 context')
 
   vim.api.nvim_buf_delete(vim.api.nvim_get_current_buf(), { force = true })
-  vim.fn.delete(test_root, 'rf')
+  vim.fn.delete(root1, 'rf')
+  vim.fn.delete(root2, 'rf')
+end)
+
+test('setup rehydrates loaded buffers that existed before setup', function()
+  local state = require('sigils.state')
+  local root = vim.fn.tempname()
+  vim.fn.mkdir(root, 'p')
+  vim.fn.mkdir(root .. '/.git', 'p')
+  local file = root .. '/preloaded.lua'
+  local f = io.open(file, 'w'); f:write('line 1\nline 2\n'); f:close()
+
+  -- Open buffer before setup so BufReadPost can be missed by plugin lifecycle.
+  vim.cmd('edit ' .. vim.fn.fnameescape(file))
+  local bufnr = vim.api.nvim_get_current_buf()
+
+  state.reset()
+  state.set_project_root(root)
+  state.set_path(root .. '/.nvim/sigils.json')
+  state.set_sigil('A', { file = 'preloaded.lua', line = 2, content = 'line 2' })
+  state.save()
+
+  package.loaded['sigils'] = nil
+  local marks = require('sigils')
+  marks.setup({ keymaps = false, notify = false })
+  vim.wait(50)
+
+  local pos = vim.fn.getpos("'A")
+  assert(pos[2] == 2, 'setup catch-up should restore sigil in preloaded buffer')
+
+  vim.cmd('delmarks A')
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+  vim.fn.delete(root, 'rf')
 end)
 
 print('All init tests passed')

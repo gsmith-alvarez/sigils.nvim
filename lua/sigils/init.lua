@@ -24,7 +24,7 @@ local defaults = {
     excluded_buftypes = {},
     keymaps = {
         set_next = { '<leader>ms', 'Set next available mark' },
-        toggle_pin = { '<leader>mf', 'Toggle current file in pinned collection' },
+        toggle_file = { '<leader>mf', 'Toggle current file in project list' },
         toggle = { '<leader>mt', 'Toggle mark at cursor' },
         annotate = { '<leader>ma', 'Annotate mark at cursor' },
         delete_line = { '<leader>md', 'Delete marks on line' },
@@ -85,6 +85,29 @@ local function setup_highlights()
     vim.api.nvim_set_hl(0, 'MarkSignNumHL', { default = true, link = 'CursorLineNr' })
 end
 
+local function project_persist_path(root)
+    local persist_path = config.persist.path or (root .. '/.nvim/sigils.json')
+    return vim.fn.expand(persist_path)
+end
+
+local function switch_project_context(bufnr)
+    local new_root = util.git_root(bufnr)
+    if not new_root then
+        return false
+    end
+    local current_root = state.get_project_root()
+    if current_root and vim.fn.fnamemodify(current_root, ':p') == vim.fn.fnamemodify(new_root, ':p') then
+        return false
+    end
+
+    state.save()
+    state.reset()
+    state.set_project_root(new_root)
+    state.set_path(project_persist_path(new_root))
+    state.load()
+    return true
+end
+
 local function setup_keymaps(km)
     local map = function(key, fn, desc)
         vim.keymap.set('n', key[1], fn, { desc = key[2] or desc, silent = true })
@@ -93,11 +116,11 @@ local function setup_keymaps(km)
     if km.set_next then
         map(km.set_next, M.set_next)
     end
+    if km.toggle_file then
+        map(km.toggle_file, M.toggle_file)
+    end
     if km.toggle then
         map(km.toggle, M.toggle)
-    end
-    if km.toggle_pin then
-        map(km.toggle_pin, M.toggle_pin)
     end
     if km.annotate then
         map(km.annotate, M.annotate)
@@ -145,7 +168,11 @@ local function setup_keymaps(km)
                     notify("Sigil '" .. char .. "' is stale. Use rebake to update.", vim.log.levels.WARN)
                 end
             else
-                vim.api.nvim_feedkeys("'" .. char, 'n', false)
+                local bufnr = vim.api.nvim_get_current_buf()
+                local jumped = nav.jump_local(char, bufnr)
+                if not jumped then
+                    vim.api.nvim_feedkeys("'" .. char, 'n', false)
+                end
             end
         end, { desc = 'Smart mark router', silent = true })
     end
@@ -160,7 +187,14 @@ local function setup_autocmds()
     vim.api.nvim_create_autocmd('BufEnter', {
         group = augroup,
         callback = function(args)
+            local switched = switch_project_context(args.buf)
             signs.attach(args.buf)
+            if switched then
+                vim.schedule(function()
+                    state.restore_sigils(args.buf)
+                    signs.refresh(args.buf)
+                end)
+            end
         end,
     })
 
@@ -169,6 +203,14 @@ local function setup_autocmds()
         callback = function(args)
             vim.schedule(function()
                 state.restore_sigils(args.buf)
+                local result = state.rehydrate_project_entry(args.buf)
+                if result and result.matched then
+                    state.save()
+                    if result.stale then
+                        local name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(args.buf), ':t')
+                        notify('Project entry stale: ' .. name, vim.log.levels.WARN)
+                    end
+                end
                 signs.refresh(args.buf)
             end)
         end,
@@ -234,6 +276,22 @@ local function setup_autocmds()
             state.save()
         end,
     })
+end
+
+local function rehydrate_loaded_buffers()
+    for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
+        if vim.api.nvim_buf_is_valid(bufnr) and vim.api.nvim_buf_is_loaded(bufnr) then
+            local name = vim.api.nvim_buf_get_name(bufnr)
+            if name ~= '' then
+                state.restore_sigils(bufnr)
+                local result = state.rehydrate_project_entry(bufnr)
+                if result and result.matched then
+                    state.save()
+                end
+                signs.refresh(bufnr)
+            end
+        end
+    end
 end
 
 -- Public API
@@ -358,33 +416,13 @@ end
 function M.next()
     local bufnr = vim.api.nvim_get_current_buf()
     state.invalidate(bufnr)
-    if not nav.next_pinned() then
-        nav.next(bufnr)
-    end
+    nav.next(bufnr)
 end
 
 function M.prev()
     local bufnr = vim.api.nvim_get_current_buf()
     state.invalidate(bufnr)
-    if not nav.prev_pinned() then
-        nav.prev(bufnr)
-    end
-end
-
-function M.toggle_pin()
-    local path = vim.api.nvim_buf_get_name(0)
-    if path == '' then
-        notify('Cannot pin unnamed buffer', vim.log.levels.WARN)
-        return
-    end
-
-    local pinned = state.toggle_pinned_file(path)
-    state.save()
-    if pinned then
-        notify('Pinned file: ' .. vim.fn.fnamemodify(path, ':t'))
-    else
-        notify('Unpinned file: ' .. vim.fn.fnamemodify(path, ':t'))
-    end
+    nav.prev(bufnr)
 end
 
 function M.annotate(char)
@@ -515,6 +553,23 @@ function M.toggle_signs()
     signs.toggle()
 end
 
+function M.toggle_file()
+    local path = vim.api.nvim_buf_get_name(0)
+    if path == '' then
+        notify('Cannot toggle unnamed buffer', vim.log.levels.WARN)
+        return
+    end
+
+    local bufnr = vim.api.nvim_get_current_buf()
+    local added = state.toggle_project_file(path, bufnr)
+    state.save()
+    if added then
+        notify('Added to project list: ' .. vim.fn.fnamemodify(path, ':t'))
+    else
+        notify('Removed from project list: ' .. vim.fn.fnamemodify(path, ':t'))
+    end
+end
+
 function M.rebake()
     vim.ui.input({ prompt = 'Sigil to rebake: ' }, function(input)
         if input and #input == 1 and util.is_upper(input) then
@@ -555,12 +610,12 @@ function M.setup(opts)
     state.set_project_root(root)
 
     -- Configure persistence
-    local persist_path = config.persist.path or (root .. '/.nvim/sigils.json')
-    persist_path = vim.fn.expand(persist_path)
+    local persist_path = project_persist_path(root)
     state.set_path(persist_path)
     state.load()
 
     setup_autocmds()
+    rehydrate_loaded_buffers()
 
     if config.keymaps ~= false then
         setup_keymaps(config.keymaps)

@@ -195,4 +195,57 @@ test('smart_jump detects stale mark and reports it', function()
   vim.fn.delete(test_root, 'rf')
 end)
 
+test('project-root isolation across persisted sigils with same relative path', function()
+  local root1 = vim.fn.tempname()
+  local root2 = vim.fn.tempname()
+  vim.fn.mkdir(root1, 'p')
+  vim.fn.mkdir(root2, 'p')
+
+  local persist1 = root1 .. '/.nvim/sigils.json'
+  local persist2 = root2 .. '/.nvim/sigils.json'
+  local file1 = root1 .. '/main.lua'
+  local file2 = root2 .. '/main.lua'
+  local f1 = io.open(file1, 'w'); f1:write('a1\na2\n'); f1:close()
+  local f2 = io.open(file2, 'w'); f2:write('b1\nb2\n'); f2:close()
+
+  package.loaded['sigils'] = nil
+  package.loaded['sigils.state'] = nil
+  local marks = require('sigils')
+  marks.setup({ keymaps = false, notify = false, persist = { path = persist1 } })
+  local state = require('sigils.state')
+  state.set_project_root(root1)
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(file1))
+  local b1 = vim.api.nvim_get_current_buf()
+  vim.api.nvim_win_set_cursor(0, { 2, 0 })
+  vim.cmd('normal! mA')
+  state.update_sigil_from_mark('A', b1)
+  state.save()
+
+  state.reset()
+  state.set_project_root(root2)
+  state.set_path(persist2)
+  state.load()
+  vim.cmd('edit ' .. vim.fn.fnameescape(file2))
+  local b2 = vim.api.nvim_get_current_buf()
+  vim.cmd('delmarks A')
+  state.restore_sigils(b2)
+  local pos = vim.fn.getpos("'A")
+  assert(pos[2] == 0, 'root2 should not restore root1 sigils')
+
+  state.reset()
+  state.set_project_root(root1)
+  state.set_path(persist1)
+  state.load()
+  state.restore_sigils(b1)
+  pos = vim.fn.getpos("'A")
+  assert(pos[2] == 2, 'root1 should restore its own sigil')
+
+  vim.cmd('delmarks A')
+  vim.api.nvim_buf_delete(b1, { force = true })
+  vim.api.nvim_buf_delete(b2, { force = true })
+  vim.fn.delete(root1, 'rf')
+  vim.fn.delete(root2, 'rf')
+end)
+
 print('All integration tests passed')
