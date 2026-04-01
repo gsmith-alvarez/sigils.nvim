@@ -50,34 +50,19 @@ test('build_items includes annotation when present', function()
   local picker = require('sigils.picker')
   state.reset()
 
-  local bufnr = vim.api.nvim_create_buf(true, false)
-  vim.api.nvim_set_current_buf(bufnr)
-  vim.api.nvim_buf_set_name(bufnr, '/tmp/test_proj/bar.lua')
-  vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { 'function main()', 'end' })
-  vim.cmd('delmarks a-z')
-  vim.api.nvim_win_set_cursor(0, { 1, 0 })
-  vim.cmd('normal! ma')
-  state.invalidate(bufnr)
+  state.set_golem('A', { file = 'bar.lua', line = 1, note = 'entry point', content = 'function main()' })
 
-  state.set_annotation('a', bufnr, 'entry point')
-
-  local items = picker.build_items({
-    scope = 'buffer',
-    bufnr = bufnr,
-  })
+  local items = picker.build_items({ scope = 'all' })
 
   local found = false
   for _, item in ipairs(items) do
-    if item.mark == 'a' then
+    if item.mark == 'A' then
       found = true
       assert(item.annotation == 'entry point',
         'expected annotation "entry point", got ' .. tostring(item.annotation))
     end
   end
-  assert(found, 'expected to find mark a')
-
-  vim.cmd('delmarks a')
-  vim.api.nvim_buf_delete(bufnr, { force = true })
+  assert(found, 'expected to find mark A')
 end)
 
 test('marks function warns when snacks not available', function()
@@ -92,6 +77,52 @@ test('marks function warns when snacks not available', function()
   assert(warned, 'expected a warning about snacks')
 
   vim.notify = orig_notify
+end)
+
+test('build_items includes golem marks', function()
+  local state = require('sigils.state')
+  local picker = require('sigils.picker')
+  state.reset()
+
+  state.set_golem('A', { file = 'src/main.lua', line = 5, note = 'entry', content = 'fn main()' })
+
+  local items = picker.build_items({ scope = 'all' })
+  local found = false
+  for _, item in ipairs(items) do
+    if item.mark == 'A' then
+      found = true
+      assert(item.line == 5, 'expected line 5')
+      assert(item.annotation == 'entry', 'expected annotation "entry"')
+      assert(item.file == 'src/main.lua', 'expected relative file path')
+    end
+  end
+  assert(found, 'expected to find golem A in items')
+end)
+
+test('build_items detects stale golem', function()
+  local state = require('sigils.state')
+  local picker = require('sigils.picker')
+  state.reset()
+
+  local bufnr = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_set_current_buf(bufnr)
+  vim.api.nvim_buf_set_name(bufnr, '/tmp/test_stale/app.lua')
+  vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { 'changed line', 'second' })
+
+  state.set_project_root('/tmp/test_stale')
+  state.set_golem('A', { file = 'app.lua', line = 1, content = 'original line' })
+
+  local items = picker.build_items({ scope = 'all' })
+  local found = false
+  for _, item in ipairs(items) do
+    if item.mark == 'A' then
+      found = true
+      assert(item.stale == true, 'expected stale=true since content changed')
+    end
+  end
+  assert(found, 'expected to find golem A')
+
+  vim.api.nvim_buf_delete(bufnr, { force = true })
 end)
 
 print('All picker tests passed')

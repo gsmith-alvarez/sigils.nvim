@@ -3,9 +3,6 @@ local util = require('sigils.util')
 
 local M = {}
 
--- Snapshot of line content when marks were first seen (for stale detection)
-M._line_snapshots = {}
-
 --- Build picker items from marks
 ---@param opts { scope: string, bufnr?: integer, project_root?: string }
 ---@return table[] items
@@ -51,17 +48,6 @@ function M.build_items(opts)
 
         local annotation = state.get_annotation(char, bufnr)
 
-        -- Stale detection: compare current line content to snapshot
-        local stale = false
-        local snapshot_key = buf_name .. ':' .. char
-        if M._line_snapshots[snapshot_key] then
-          if M._line_snapshots[snapshot_key] ~= line_text then
-            stale = true
-          end
-        else
-          M._line_snapshots[snapshot_key] = line_text
-        end
-
         table.insert(items, {
           mark = char,
           line = data.line,
@@ -70,10 +56,54 @@ function M.build_items(opts)
           bufnr = bufnr,
           text = line_text,
           annotation = annotation,
-          stale = stale,
+          stale = false,
         })
       end
     end
+  end
+
+  -- Add golem marks (A-Z) from persisted state
+  local all_golems = state.get_all_golems()
+  local root = state.get_project_root()
+
+  for char, golem in pairs(all_golems) do
+    local abs_path = root and (root .. '/' .. golem.file) or golem.file
+    local golem_bufnr = nil
+    local line_text = ''
+    local stale = false
+
+    -- Check if file is loaded in a buffer
+    for _, b in ipairs(vim.api.nvim_list_bufs()) do
+      if vim.api.nvim_buf_is_loaded(b) and vim.api.nvim_buf_get_name(b) == abs_path then
+        golem_bufnr = b
+        break
+      end
+    end
+
+    if golem_bufnr then
+      local lc = vim.api.nvim_buf_line_count(golem_bufnr)
+      if golem.line >= 1 and golem.line <= lc then
+        local lines = vim.api.nvim_buf_get_lines(golem_bufnr, golem.line - 1, golem.line, false)
+        line_text = lines[1] or ''
+      end
+      -- Stale detection using stored content
+      if golem.content and line_text ~= golem.content then
+        stale = true
+      end
+    end
+
+    table.insert(items, {
+      mark = char,
+      line = golem.line,
+      col = 0,
+      file = golem.file, -- relative path
+      bufnr = golem_bufnr,
+      text = line_text,
+      annotation = golem.note,
+      stale = stale,
+      is_golem = true,
+      original_content = golem.content,
+    })
   end
 
   table.sort(items, function(a, b)
@@ -142,8 +172,12 @@ function M.marks(opts)
           local m = item.item
           if util.is_lower(m.mark) or util.is_upper(m.mark) then
             vim.cmd('delmarks ' .. m.mark)
+            if util.is_upper(m.mark) then
+              state.delete_golem(m.mark)
+              state.save()
+            end
           end
-          state.invalidate(m.bufnr)
+          if m.bufnr then state.invalidate(m.bufnr) end
           picker:close()
           M.marks(opts)
         end
