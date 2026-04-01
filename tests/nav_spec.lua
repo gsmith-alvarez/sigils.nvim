@@ -118,4 +118,93 @@ test('next does nothing when no marks exist', function()
   vim.api.nvim_buf_delete(bufnr, { force = true })
 end)
 
+test('smart_jump jumps to golem mark in same buffer', function()
+  local state = require('sigils.state')
+  local nav = require('sigils.nav')
+  state.reset()
+
+  local test_root = vim.fn.tempname()
+  vim.fn.mkdir(test_root, 'p')
+  state.set_project_root(test_root)
+
+  local filepath = test_root .. '/jump.lua'
+  local f = io.open(filepath, 'w')
+  f:write('line 1\nline 2\nline 3\nline 4\nline 5\n')
+  f:close()
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(filepath))
+  local bufnr = vim.api.nvim_get_current_buf()
+
+  state.set_golem('A', { file = 'jump.lua', line = 4, content = 'line 4' })
+  state.restore_golems(bufnr)
+
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  local result = nav.smart_jump('A')
+
+  assert(result.jumped == true, 'expected jumped=true')
+  assert(vim.api.nvim_win_get_cursor(0)[1] == 4, 'expected cursor on line 4')
+  assert(result.stale == false, 'expected stale=false')
+
+  vim.cmd('delmarks A')
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+  vim.fn.delete(test_root, 'rf')
+end)
+
+test('smart_jump returns stale=true when content changed', function()
+  local state = require('sigils.state')
+  local nav = require('sigils.nav')
+  state.reset()
+
+  local test_root = vim.fn.tempname()
+  vim.fn.mkdir(test_root, 'p')
+  state.set_project_root(test_root)
+
+  local filepath = test_root .. '/stale.lua'
+  local f = io.open(filepath, 'w')
+  f:write('modified content\nline 2\n')
+  f:close()
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(filepath))
+  local bufnr = vim.api.nvim_get_current_buf()
+
+  state.set_golem('B', { file = 'stale.lua', line = 1, content = 'original content' })
+  state.restore_golems(bufnr)
+
+  local result = nav.smart_jump('B')
+  assert(result.jumped == true, 'expected jumped=true')
+  assert(result.stale == true, 'expected stale=true since content diverged')
+
+  vim.cmd('delmarks B')
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+  vim.fn.delete(test_root, 'rf')
+end)
+
+test('smart_jump returns stale=false when content matches', function()
+  local state = require('sigils.state')
+  local nav = require('sigils.nav')
+  state.reset()
+
+  local test_root = vim.fn.tempname()
+  vim.fn.mkdir(test_root, 'p')
+  state.set_project_root(test_root)
+
+  local filepath = test_root .. '/fresh.lua'
+  local f = io.open(filepath, 'w')
+  f:write('exact match\nline 2\n')
+  f:close()
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(filepath))
+  local bufnr = vim.api.nvim_get_current_buf()
+
+  state.set_golem('C', { file = 'fresh.lua', line = 1, content = 'exact match' })
+  state.restore_golems(bufnr)
+
+  local result = nav.smart_jump('C')
+  assert(result.stale == false, 'expected stale=false')
+
+  vim.cmd('delmarks C')
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+  vim.fn.delete(test_root, 'rf')
+end)
+
 print('All nav tests passed')
