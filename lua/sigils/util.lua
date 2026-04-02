@@ -62,6 +62,69 @@ function M.git_root(bufnr)
   return vim.fs.root(bufnr, '.git')
 end
 
+--- Check if a path is under an explicit project root
+---@param bufnr integer
+---@param explicit_roots table list of absolute paths
+---@return string|nil root path if found
+function M.explicit_root(bufnr, explicit_roots)
+  if not explicit_roots or #explicit_roots == 0 then
+    return nil
+  end
+
+  local buf_path = vim.api.nvim_buf_get_name(bufnr)
+  if buf_path == '' then
+    return nil
+  end
+
+  buf_path = vim.fn.fnamemodify(buf_path, ':p')
+
+  for _, root in ipairs(explicit_roots) do
+    local root_expanded = vim.fn.fnamemodify(root, ':p')
+    if root_expanded:sub(-1) ~= '/' then
+      root_expanded = root_expanded .. '/'
+    end
+    if buf_path:sub(1, #root_expanded) == root_expanded then
+      return root_expanded:sub(1, -2)
+    end
+  end
+
+  return nil
+end
+
+--- Find project root by scanning for marker files/directories
+---@param bufnr integer
+---@param markers table list of file/directory names to search for
+---@return string|nil root path if found
+function M.marker_root(bufnr, markers)
+  if not markers or #markers == 0 then
+    return nil
+  end
+
+  local buf_path = vim.api.nvim_buf_get_name(bufnr)
+  if buf_path == '' then
+    return nil
+  end
+
+  buf_path = vim.fn.fnamemodify(buf_path, ':p')
+  local dir = vim.fn.fnamemodify(buf_path, ':h')
+
+  local max_iterations = 20
+  local iterations = 0
+
+  while dir ~= '/' and iterations < max_iterations do
+    for _, marker in ipairs(markers) do
+      local candidate = dir .. '/' .. marker
+      if vim.fn.isdirectory(candidate) == 1 or vim.fn.filereadable(candidate) == 1 then
+        return dir
+      end
+    end
+    dir = vim.fn.fnamemodify(dir, ':h')
+    iterations = iterations + 1
+  end
+
+  return nil
+end
+
 --- Get relative path from an absolute path and root
 ---@param absolute string
 ---@param root string

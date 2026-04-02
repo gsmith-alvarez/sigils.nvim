@@ -40,6 +40,10 @@ local defaults = {
     persist = {
         path = nil, -- auto: <git_root>/.nvim/sigils.json
     },
+    project_roots = {
+        explicit = {}, -- list of absolute paths to treat as project roots
+        markers = {}, -- list of file/dir names to auto-detect project roots (e.g., '.obsidian', 'package.json')
+    },
     router = {
         enabled = true,
     },
@@ -110,8 +114,36 @@ local function project_persist_path(root)
     return vim.fn.expand(persist_path)
 end
 
+--- Detect project root with priority: explicit > git > markers > getcwd
+---@param bufnr integer
+---@return string|nil
+local function detect_project_root(bufnr)
+    local project_roots = config.project_roots or {}
+    
+    -- Priority 1: Check explicit roots
+    local root = util.explicit_root(bufnr, project_roots.explicit)
+    if root then
+        return root
+    end
+    
+    -- Priority 2: Check git root
+    root = util.git_root(bufnr)
+    if root then
+        return root
+    end
+    
+    -- Priority 3: Check marker-based roots
+    root = util.marker_root(bufnr, project_roots.markers)
+    if root then
+        return root
+    end
+    
+    -- Fallback: current working directory
+    return nil
+end
+
 local function switch_project_context(bufnr)
-    local new_root = util.git_root(bufnr)
+    local new_root = detect_project_root(bufnr)
     if not new_root then
         return false
     end
@@ -617,8 +649,8 @@ function M.setup(opts)
         end
     end
 
-    -- Detect project root
-    local root = util.git_root(0) or vim.fn.getcwd()
+    -- Detect project root with priority: explicit > git > markers > getcwd
+    local root = detect_project_root(0) or vim.fn.getcwd()
     state.set_project_root(root)
 
     -- Configure persistence

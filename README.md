@@ -51,10 +51,64 @@ require('sigils').setup({
     toggle_signs = { '<leader>mS', 'Toggle sign column display' },
     rebake       = { '<leader>mr', 'Rebake stale sigil at cursor' },
   },
+  -- Project root detection (see "Project Roots" section below)
+  project_roots = {
+    explicit = {},  -- list of absolute paths to treat as project roots
+    markers = {},   -- list of file/dir names to auto-detect project roots
+  },
 })
 ```
 
 Set `keymaps = false` to disable all default keymaps.
+
+### Project Roots
+
+By default, sigils discovers project roots via `.git` directories. For projects without git (Obsidian vaults, note collections, etc.), you can explicitly declare roots or define marker-based detection.
+
+**Detection priority order:**
+1. Explicit paths (directories you declare as project roots)
+2. Git root (`.git` directory)
+3. Marker-based detection (custom file/directory names you specify)
+4. Current working directory (fallback)
+
+**Explicit roots** (recommended for Obsidian vaults):
+```lua
+require('sigils').setup({
+  project_roots = {
+    explicit = {
+      '/home/user/Documents/MyVault',
+      '/home/user/SecondBrain',
+    },
+  },
+})
+```
+
+**Marker-based roots** (auto-detect projects by marker files/directories):
+```lua
+require('sigils').setup({
+  project_roots = {
+    markers = {
+      '.obsidian',     -- Obsidian vault marker
+      'package.json',  -- Node.js project marker
+      'pyproject.toml', -- Python project marker
+      '.flutter',      -- Flutter project marker
+    },
+  },
+})
+```
+
+**Combined approach** (explicit + markers):
+```lua
+require('sigils').setup({
+  project_roots = {
+    explicit = { '/home/user/Documents/MyVault' },
+    markers = { '.obsidian', 'package.json' },
+  },
+})
+```
+
+Explicit roots take precedence—if a buffer's file is under an explicit root path, that root is used. Otherwise, markers are scanned upward through parent directories until a match is found or the filesystem root is reached. This allows flexible project layout for non-git projects while maintaining isolation when you explicitly declare roots.
+
 
 ## API
 
@@ -100,10 +154,11 @@ Uppercase marks are persisted per project as sigils. Each sigil stores its file
 path relative to the project root, the line number, the optional note, the
 optional symbol context, and a content snapshot for stale detection.
 
-- Storage: `<git_root>/.nvim/sigils.json`
+- Storage: `<project_root>/.nvim/sigils.json` (auto-detected or explicitly configured)
 - Restore: lazy restore on `BufReadPost` plus startup/session catch-up for already loaded buffers
 - Smart routing: typing `'A` through `'Z` uses the sigil-aware jump path
 - Validation: malformed persisted sigil entries are ignored on load
+- Root detection: git roots, explicit paths, marker-based detection, or fallback to current directory
 - Root switching: entering a file from a different git root saves current state and loads the new root state
 
 Lowercase marks remain native/volatile and are never persisted as sigils.
