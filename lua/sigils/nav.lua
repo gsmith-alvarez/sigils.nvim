@@ -163,10 +163,8 @@ end
 function M.smart_jump(char, jump_type)
   local sigil = state.get_sigil(char)
   if not sigil then
-    -- Fallback to native mark jump
-    local cmd = jump_type or "'"
-    pcall(vim.cmd, "normal! " .. cmd .. char)
-    return { jumped = true, stale = false }
+    -- Do not fall back to native A-Z marks, because that can cross project contexts.
+    return { jumped = false, stale = false }
   end
 
   local root = state.get_project_root()

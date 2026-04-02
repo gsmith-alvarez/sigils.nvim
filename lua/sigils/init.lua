@@ -119,50 +119,39 @@ end
 ---@return string|nil
 local function detect_project_root(bufnr)
     local project_roots = config.project_roots or {}
-    local buf_path = vim.api.nvim_buf_get_name(bufnr)
-    
-    vim.notify('[sigils] detect_project_root called for bufnr=' .. bufnr .. ', path=' .. buf_path .. ', explicit_count=' .. (#(project_roots.explicit or {})), vim.log.levels.DEBUG)
     
     -- Priority 1: Check explicit roots
     local root = util.explicit_root(bufnr, project_roots.explicit)
     if root then
-        vim.notify('[sigils] ✓ Detected explicit root: ' .. root, vim.log.levels.WARN)
         return root
     end
     
     -- Priority 2: Check git root
     root = util.git_root(bufnr)
     if root then
-        vim.notify('[sigils] ⚠ Detected git root: ' .. root, vim.log.levels.WARN)
         return root
     end
     
     -- Priority 3: Check marker-based roots
     root = util.marker_root(bufnr, project_roots.markers)
     if root then
-        vim.notify('[sigils] ◆ Detected marker root: ' .. root, vim.log.levels.WARN)
         return root
     end
     
     -- Fallback: current working directory
-    vim.notify('[sigils] ✗ No project root detected, will use getcwd()', vim.log.levels.WARN)
     return nil
 end
 
 local function switch_project_context(bufnr)
     local new_root = detect_project_root(bufnr)
     if not new_root then
-        vim.notify('[sigils] BufEnter: No root detected for buffer ' .. bufnr, vim.log.levels.DEBUG)
         return false
     end
     local current_root = state.get_project_root()
-    vim.notify('[sigils] BufEnter: current_root=' .. (current_root or 'nil') .. ', new_root=' .. new_root, vim.log.levels.DEBUG)
     if current_root and vim.fn.fnamemodify(current_root, ':p') == vim.fn.fnamemodify(new_root, ':p') then
-        vim.notify('[sigils] BufEnter: Same root, no switch needed', vim.log.levels.DEBUG)
         return false
     end
 
-    vim.notify('[sigils] Switching context from ' .. (current_root or 'nil') .. ' to ' .. new_root, vim.log.levels.INFO)
     state.save()
     state.set_project_root(new_root)
     state.set_path(project_persist_path(new_root))
@@ -660,9 +649,28 @@ function M.setup(opts)
         end
     end
 
-    -- Detect project root with priority: explicit > git > markers > getcwd
-    local root = detect_project_root(0) or vim.fn.getcwd()
-    vim.notify('[sigils] Setup: Initial root detected as: ' .. root, vim.log.levels.WARN)
+    -- Detect project root: try all loaded buffers first, then empty buffer, then getcwd
+    local root = nil
+    
+    -- First, try to find a root from any loaded buffer (other than 0)
+    for bufnr = 1, vim.fn.bufnr('$') do
+        if vim.api.nvim_buf_is_valid(bufnr) then
+            local buf_name = vim.api.nvim_buf_get_name(bufnr)
+            if buf_name ~= '' then
+                root = detect_project_root(bufnr)
+                if root then
+                    vim.notify('[sigils] Setup: Found root from loaded buffer ' .. bufnr .. ': ' .. root, vim.log.levels.WARN)
+                    break
+                end
+            end
+        end
+    end
+    
+    -- If no loaded buffer matched, try buffer 0 and getcwd
+    if not root then
+        root = detect_project_root(0) or vim.fn.getcwd()
+    end
+    
     state.set_project_root(root)
 
     -- Configure persistence

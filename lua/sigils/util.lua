@@ -85,9 +85,7 @@ function M.explicit_root(bufnr, explicit_roots)
     if root_expanded:sub(-1) ~= '/' then
       root_expanded = root_expanded .. '/'
     end
-    local match = buf_path:sub(1, #root_expanded) == root_expanded
-    vim.notify('[sigils.util] explicit_root: checking ' .. buf_path .. ' against ' .. root_expanded .. ' = ' .. tostring(match), vim.log.levels.DEBUG)
-    if match then
+    if buf_path:sub(1, #root_expanded) == root_expanded then
       return root_expanded:sub(1, -2)
     end
   end
