@@ -72,8 +72,10 @@ function M.explicit_root(bufnr, explicit_roots)
   end
 
   local buf_path = vim.api.nvim_buf_get_name(bufnr)
+  
+  -- If buffer has no filename, check from current working directory
   if buf_path == '' then
-    return nil
+    buf_path = vim.fn.getcwd()
   end
 
   buf_path = vim.fn.fnamemodify(buf_path, ':p')
@@ -101,8 +103,10 @@ function M.marker_root(bufnr, markers)
   end
 
   local buf_path = vim.api.nvim_buf_get_name(bufnr)
+  
+  -- If buffer has no filename, check from current working directory
   if buf_path == '' then
-    return nil
+    buf_path = vim.fn.getcwd()
   end
 
   buf_path = vim.fn.fnamemodify(buf_path, ':p')
