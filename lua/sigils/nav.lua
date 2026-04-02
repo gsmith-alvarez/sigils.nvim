@@ -148,6 +148,7 @@ function M.jump_local(char, bufnr)
   local marks = state.get_marks(bufnr)
   local mark = marks[char]
   if not mark then
+    -- Fallback to native mark jump
     return false
   end
 
@@ -157,12 +158,14 @@ end
 
 --- Smart jump to an A-Z mark via sigil state with stale detection
 ---@param char string A-Z mark character
+---@param jump_type string|nil "'" or "`"
 ---@return { jumped: boolean, stale: boolean }
-function M.smart_jump(char)
+function M.smart_jump(char, jump_type)
   local sigil = state.get_sigil(char)
   if not sigil then
     -- Fallback to native mark jump
-    pcall(vim.cmd, "normal! '" .. char)
+    local cmd = jump_type or "'"
+    pcall(vim.cmd, "normal! " .. cmd .. char)
     return { jumped = true, stale = false }
   end
 
@@ -178,12 +181,14 @@ function M.smart_jump(char)
     vim.cmd('edit ' .. vim.fn.fnameescape(abs_path))
   end
 
-  -- Jump to the line
+  -- Jump to the line/col
   local bufnr = vim.api.nvim_get_current_buf()
   local line_count = vim.api.nvim_buf_line_count(bufnr)
   local target_line = math.min(sigil.line, line_count)
+  local target_col = (jump_type == "`" and sigil.col) or 0
+  
   if target_line >= 1 then
-    vim.api.nvim_win_set_cursor(0, { target_line, 0 })
+    vim.api.nvim_win_set_cursor(0, { target_line, target_col })
   end
 
   -- Check staleness
@@ -196,6 +201,50 @@ function M.smart_jump(char)
   end
 
   return { jumped = true, stale = stale }
+end
+
+--- The core router for mark jumps. Returns a string for expr = true mappings.
+--- This design aims to be "Minimum Viable Interception":
+--- 1. For local marks (a-z), it returns native keys, preserving all Neovim behavior.
+--- 2. For global marks (A-Z), it uses a smart jump to handle cross-file/persistence.
+---@param jump_type string "'" or "`"
+---@return string
+function M.router(jump_type)
+  local ok, char = pcall(vim.fn.getcharstr)
+  if not ok or char == '\27' then return "" end
+
+  local count = vim.v.count > 0 and vim.v.count or ""
+  
+  -- For A-Z, we use our smart logic (handles persistence, cross-file, stale detection)
+  if util.is_upper(char) then
+    -- We use <cmd> to avoid interrupting operator-pending mode for simple jumps,
+    -- but note that cross-file motions (e.g. d'A) are limited by Neovim itself.
+    return string.format("<cmd>lua require('sigils.nav').execute_smart_jump(%q, %q)<CR>", char, jump_type)
+  end
+
+  -- For local marks and builtins, transparently pass to native engine.
+  -- This is 100% robust and preserves counts, operators, and motion types.
+  return count .. jump_type .. char
+end
+
+--- Wrapper for smart_jump that handles notifications and state updates.
+---@param char string
+---@param jump_type string
+function M.execute_smart_jump(char, jump_type)
+  local result
+  if util.is_upper(char) then
+    result = M.smart_jump(char, jump_type)
+    if result.stale then
+      vim.notify("Sigil '" .. char .. "' is stale. Use rebake to update.", vim.log.levels.WARN, { title = "Sigils" })
+    end
+  else
+    local bufnr = vim.api.nvim_get_current_buf()
+    local success = M.jump_local(char, bufnr)
+    if not success then
+      -- Final fallback if state diverged
+      vim.cmd("normal! " .. jump_type .. char)
+    end
+  end
 end
 
 return M

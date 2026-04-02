@@ -158,23 +158,13 @@ local function setup_keymaps(km)
     end
 
     if config.router and config.router.enabled then
-        vim.keymap.set('n', "'", function()
-            local ok, char = pcall(vim.fn.getcharstr)
-            if not ok or char == '\27' then return end
+        vim.keymap.set({'n', 'x', 'o'}, "'", function()
+            return nav.router("'")
+        end, { expr = true, desc = 'Smart mark router (linewise)', silent = true })
 
-            if util.is_upper(char) then
-                local result = nav.smart_jump(char)
-                if result.stale then
-                    notify("Sigil '" .. char .. "' is stale. Use rebake to update.", vim.log.levels.WARN)
-                end
-            else
-                local bufnr = vim.api.nvim_get_current_buf()
-                local jumped = nav.jump_local(char, bufnr)
-                if not jumped then
-                    vim.api.nvim_feedkeys("'" .. char, 'n', false)
-                end
-            end
-        end, { desc = 'Smart mark router', silent = true })
+        vim.keymap.set({'n', 'x', 'o'}, "`", function()
+            return nav.router("`")
+        end, { expr = true, desc = 'Smart mark router (charwise)', silent = true })
     end
 end
 
