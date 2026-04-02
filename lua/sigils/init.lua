@@ -243,6 +243,9 @@ local function setup_autocmds()
         group = augroup,
         callback = function(args)
             vim.schedule(function()
+                if not vim.api.nvim_buf_is_valid(args.buf) then
+                    return
+                end
                 state.restore_sigils(args.buf)
                 local result = state.rehydrate_project_entry(args.buf)
                 if result and result.matched then
@@ -263,6 +266,9 @@ local function setup_autocmds()
             local bufnr = args.buf
             state.invalidate(bufnr)
             vim.schedule(function()
+                if not vim.api.nvim_buf_is_valid(bufnr) then
+                    return
+                end
                 signs.refresh(bufnr)
                 -- Update any A-Z sigils pointing to this buffer
                 local buf_name = vim.api.nvim_buf_get_name(bufnr)
@@ -659,7 +665,6 @@ function M.setup(opts)
             if buf_name ~= '' then
                 root = detect_project_root(bufnr)
                 if root then
-                    vim.notify('[sigils] Setup: Found root from loaded buffer ' .. bufnr .. ': ' .. root, vim.log.levels.WARN)
                     break
                 end
             end
