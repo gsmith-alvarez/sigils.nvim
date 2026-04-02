@@ -88,4 +88,49 @@ function M.get_line_content(bufnr, line)
   return lines[1]
 end
 
+--- Search for a specific line content within a radius around a starting line.
+---@param bufnr integer
+---@param content string
+---@param start_line integer
+---@param radius integer
+---@return integer|nil line_number 1-indexed
+function M.find_line_by_content(bufnr, content, start_line, radius)
+  if not vim.api.nvim_buf_is_valid(bufnr) or not content or content == '' then
+    return nil
+  end
+
+  local line_count = vim.api.nvim_buf_line_count(bufnr)
+  local min_line = math.max(1, start_line - radius)
+  local max_line = math.min(line_count, start_line + radius)
+
+  -- Get all lines in the range
+  local lines = vim.api.nvim_buf_get_lines(bufnr, min_line - 1, max_line, false)
+
+  -- Search outward from start_line
+  -- local_start is the index in the 'lines' table corresponding to start_line
+  local local_start = start_line - min_line + 1
+
+  -- Check start_line first
+  if lines[local_start] == content then
+    return start_line
+  end
+
+  -- Search neighbors
+  for i = 1, radius do
+    -- check line above
+    local up_idx = local_start - i
+    if up_idx >= 1 and lines[up_idx] == content then
+      return min_line + up_idx - 1
+    end
+
+    -- check line below
+    local down_idx = local_start + i
+    if down_idx <= #lines and lines[down_idx] == content then
+      return min_line + down_idx - 1
+    end
+  end
+
+  return nil
+end
+
 return M

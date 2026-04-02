@@ -5,20 +5,23 @@ local M = {}
 -- Per-buffer mark cache: { [bufnr] = { marks = {}, dirty = true } }
 local cache = {}
 
--- Sigil storage (A-Z only): { ["A"] = { file, line, note?, symbol?, content? }, ... }
-local sigils = {}
--- Local annotations (a-z only), persisted per project:
--- { ["<path-or-buf>::a"] = "note" }
-local local_annotations = {}
--- Project-scoped file collection (ordered, identity-normalized stable entries)
--- { id, file, line, content, note?, symbol? }
-local project_files = {}
+-- Project Context Registry: { [root] = { sigils = {}, local_annotations = {}, project_files = {}, persist_path = "" } }
+local contexts = {}
+local active_root = nil
 
--- Project root for relative path computation
-local project_root = nil
-
--- Configured path for persistence file
-local persist_path = nil
+local function get_context(root)
+  root = root or active_root
+  if not root then return nil end
+  if not contexts[root] then
+    contexts[root] = {
+      sigils = {},
+      local_annotations = {},
+      project_files = {},
+      persist_path = nil,
+    }
+  end
+  return contexts[root]
+end
 
 local function local_annotation_key(mark, bufnr)
   if not bufnr or not vim.api.nvim_buf_is_valid(bufnr) then
@@ -34,27 +37,30 @@ end
 --- Reset all state (for testing)
 function M.reset()
   cache = {}
-  sigils = {}
-  local_annotations = {}
-  project_files = {}
+  contexts = {}
+  active_root = nil
 end
 
---- Set the path for persistent storage
+--- Set the path for persistent storage of the active context
 ---@param path string absolute path to sigils.json
 function M.set_path(path)
-  persist_path = path
+  local ctx = get_context()
+  if ctx then
+    ctx.persist_path = path
+  end
 end
 
---- Set the project root for relative path computation
+--- Set the project root and switch active context
 ---@param root string absolute path to project root
 function M.set_project_root(root)
-  project_root = root
+  active_root = root
+  get_context(root)
 end
 
---- Get the project root
+--- Get the active project root
 ---@return string|nil
 function M.get_project_root()
-  return project_root
+  return active_root
 end
 
 ---@param path string
@@ -64,8 +70,8 @@ local function normalize_identity(path)
     return nil
   end
   local abs = vim.fn.fnamemodify(path, ':p')
-  if project_root and project_root ~= '' then
-    local root = vim.fn.fnamemodify(project_root, ':p')
+  if active_root and active_root ~= '' then
+    local root = vim.fn.fnamemodify(active_root, ':p')
     local prefix = root:sub(-1) == '/' and root or (root .. '/')
     if abs:sub(1, #prefix) == prefix then
       return util.relative_path(abs, root)
@@ -83,8 +89,8 @@ local function normalize_stored_identity(id)
   if vim.startswith(id, '/') then
     return normalize_identity(id)
   end
-  if project_root and project_root ~= '' then
-    return normalize_identity(project_root .. '/' .. id)
+  if active_root and active_root ~= '' then
+    return normalize_identity(active_root .. '/' .. id)
   end
   return id
 end
@@ -95,14 +101,16 @@ local function identity_to_absolute(id)
   if vim.startswith(id, '/') then
     return vim.fn.fnamemodify(id, ':p')
   end
-  if project_root and project_root ~= '' then
-    return vim.fn.fnamemodify(project_root .. '/' .. id, ':p')
+  if active_root and active_root ~= '' then
+    return vim.fn.fnamemodify(active_root .. '/' .. id, ':p')
   end
   return vim.fn.fnamemodify(id, ':p')
 end
 
 local function find_project_entry_index(id)
-  for i, entry in ipairs(project_files) do
+  local ctx = get_context()
+  if not ctx then return nil end
+  for i, entry in ipairs(ctx.project_files) do
     if entry.id == id then
       return i
     end
@@ -169,13 +177,16 @@ function M.toggle_project_file(path, bufnr)
     return false
   end
 
+  local ctx = get_context()
+  if not ctx then return false end
+
   local idx = find_project_entry_index(entry.id)
   if idx then
-    table.remove(project_files, idx)
+    table.remove(ctx.project_files, idx)
     return false
   end
 
-  table.insert(project_files, entry)
+  table.insert(ctx.project_files, entry)
   return true
 end
 
@@ -193,8 +204,10 @@ end
 --- Get collection identities in stored order
 ---@return string[]
 function M.get_project_file_identities()
+  local ctx = get_context()
+  if not ctx then return {} end
   local out = {}
-  for _, entry in ipairs(project_files) do
+  for _, entry in ipairs(ctx.project_files) do
     table.insert(out, entry.id)
   end
   return out
@@ -203,8 +216,10 @@ end
 --- Get collection as absolute paths in stored order
 ---@return string[]
 function M.get_project_files()
+  local ctx = get_context()
+  if not ctx then return {} end
   local out = {}
-  for _, entry in ipairs(project_files) do
+  for _, entry in ipairs(ctx.project_files) do
     table.insert(out, identity_to_absolute(entry.id))
   end
   return out
@@ -213,8 +228,10 @@ end
 --- Get stable project file entries in stored order
 ---@return table[]
 function M.get_project_entries()
+  local ctx = get_context()
+  if not ctx then return {} end
   local out = {}
-  for _, entry in ipairs(project_files) do
+  for _, entry in ipairs(ctx.project_files) do
     table.insert(out, vim.deepcopy(entry))
   end
   return out
@@ -233,17 +250,35 @@ function M.rehydrate_project_entry(bufnr)
     return nil
   end
 
-  local id = normalize_identity(buf_name)
-  if not id then
-    return nil
+  local root = util.git_root(bufnr)
+  if not root then return nil end
+
+  local ctx = get_context(root)
+  if not ctx then return nil end
+
+  local abs_root = vim.fn.fnamemodify(root, ':p')
+  local prefix = abs_root:sub(-1) == '/' and abs_root or (abs_root .. '/')
+  local abs_buf = vim.fn.fnamemodify(buf_name, ':p')
+
+  local id
+  if abs_buf:sub(1, #prefix) == prefix then
+    id = util.relative_path(abs_buf, abs_root)
+  else
+    id = abs_buf
   end
 
-  local idx = find_project_entry_index(id)
+  local idx = nil
+  for i, entry in ipairs(ctx.project_files) do
+    if entry.id == id then
+      idx = i
+      break
+    end
+  end
   if not idx then
     return { matched = false, stale = false }
   end
 
-  local entry = project_files[idx]
+  local entry = ctx.project_files[idx]
   local line_count = vim.api.nvim_buf_line_count(bufnr)
   local line = tonumber(entry.line) or 1
   if line < 1 then
@@ -345,7 +380,8 @@ function M.get_sigil(char)
   if type(char) ~= 'string' or #char ~= 1 or not util.is_upper(char) then
     return nil
   end
-  return sigils[char]
+  local ctx = get_context()
+  return ctx and ctx.sigils[char] or nil
 end
 
 --- Set or update a sigil entry
@@ -355,13 +391,16 @@ function M.set_sigil(char, data)
   if type(char) ~= 'string' or #char ~= 1 or not util.is_upper(char) then
     return
   end
+  local ctx = get_context()
+  if not ctx then return end
+
   if type(data) == 'table' and type(data.file) == 'string' then
     local normalized = normalize_stored_identity(data.file)
     if normalized then
       data.file = normalized
     end
   end
-  sigils[char] = data
+  ctx.sigils[char] = data
 end
 
 --- Delete a sigil entry
@@ -370,13 +409,24 @@ function M.delete_sigil(char)
   if type(char) ~= 'string' or #char ~= 1 or not util.is_upper(char) then
     return
   end
-  sigils[char] = nil
+  local ctx = get_context()
+  if ctx then
+    ctx.sigils[char] = nil
+  end
 end
 
---- Get all sigil entries
+--- Get all project roots currently in the registry
+---@return string[]
+function M.get_all_project_roots()
+  return vim.tbl_keys(contexts)
+end
+
+--- Get all sigil entries for a specific root (defaults to active)
+---@param root? string
 ---@return table<string, { file: string, line: integer, note: string|nil, symbol: string|nil, content: string|nil }>
-function M.get_all_sigils()
-  return sigils
+function M.get_all_sigils(root)
+  local ctx = get_context(root)
+  return ctx and ctx.sigils or {}
 end
 
 --- Build a sigil entry from a live A-Z mark in a buffer
@@ -386,25 +436,40 @@ function M.update_sigil_from_mark(char, bufnr)
   if type(char) ~= 'string' or #char ~= 1 or not util.is_upper(char) then
     return
   end
-  if not project_root then return end
-
+  
+  if not vim.api.nvim_buf_is_valid(bufnr) then return end
   local buf_name = vim.api.nvim_buf_get_name(bufnr)
   if buf_name == '' then return end
+
+  local root = util.git_root(bufnr) or active_root
+  if not root then return end
+
+  local ctx = get_context(root)
+  if not ctx then return end
 
   -- Get mark position
   local pos = vim.api.nvim_buf_get_mark(bufnr, char)
   if pos[1] == 0 then return end -- mark not set
 
-  local identity = normalize_identity(buf_name)
-  if not identity then return end
+  local abs_root = vim.fn.fnamemodify(root, ':p')
+  local prefix = abs_root:sub(-1) == '/' and abs_root or (abs_root .. '/')
+  local abs_buf = vim.fn.fnamemodify(buf_name, ':p')
+  
+  local identity
+  if abs_buf:sub(1, #prefix) == prefix then
+    identity = util.relative_path(abs_buf, abs_root)
+  else
+    identity = abs_buf
+  end
+
   local content = util.get_line_content(bufnr, pos[1])
 
   -- Preserve existing note and symbol if sigil already exists
-  local existing = sigils[char]
+  local existing = ctx.sigils[char]
   local note = existing and existing.note or nil
   local symbol = existing and existing.symbol or nil
 
-  sigils[char] = {
+  ctx.sigils[char] = {
     file = identity,
     line = pos[1],
     note = note,
@@ -417,10 +482,10 @@ function M.update_sigil_from_mark(char, bufnr)
   if ok_aerial and aerial_mod.is_available() then
     local sym = aerial_mod.get_symbol(bufnr, pos[1])
     if sym then
-      sigils[char].symbol = sym
+      ctx.sigils[char].symbol = sym
       -- Default note to symbol name if no note exists
-      if not sigils[char].note then
-        sigils[char].note = sym
+      if not ctx.sigils[char].note then
+        ctx.sigils[char].note = sym
       end
     end
   end
@@ -429,17 +494,31 @@ end
 --- Restore sigil marks into a buffer if its file matches any sigil
 ---@param bufnr integer
 function M.restore_sigils(bufnr)
-  if not project_root then return end
   if not vim.api.nvim_buf_is_valid(bufnr) then return end
 
   local buf_name = vim.api.nvim_buf_get_name(bufnr)
   if buf_name == '' then return end
 
-  local identity = normalize_identity(buf_name)
-  if not identity then return end
+  local root = util.git_root(bufnr) or active_root
+  if not root then return end
+
+  local ctx = get_context(root)
+  if not ctx then return end
+
+  local abs_root = vim.fn.fnamemodify(root, ':p')
+  local prefix = abs_root:sub(-1) == '/' and abs_root or (abs_root .. '/')
+  local abs_buf = vim.fn.fnamemodify(buf_name, ':p')
+  
+  local identity
+  if abs_buf:sub(1, #prefix) == prefix then
+    identity = util.relative_path(abs_buf, abs_root)
+  else
+    identity = abs_buf
+  end
+
   local line_count = vim.api.nvim_buf_line_count(bufnr)
 
-  for char, sigil in pairs(sigils) do
+  for char, sigil in pairs(ctx.sigils) do
     if sigil.file == identity then
       local target_line = math.min(sigil.line, line_count)
       if target_line >= 1 then
@@ -456,12 +535,15 @@ end
 ---@param bufnr integer (unused for A-Z, kept for API compat)
 ---@return string|nil
 function M.get_annotation(mark, bufnr)
+  local ctx = get_context()
+  if not ctx then return nil end
+
   if util.is_upper(mark) then
-    local g = sigils[mark]
+    local g = ctx.sigils[mark]
     return g and g.note or nil
   end
   if util.is_lower(mark) then
-    return local_annotations[local_annotation_key(mark, bufnr)]
+    return ctx.local_annotations[local_annotation_key(mark, bufnr)]
   end
   return nil
 end
@@ -471,8 +553,11 @@ end
 ---@param bufnr integer (unused for A-Z, kept for API compat)
 ---@param text string|nil
 function M.set_annotation(mark, bufnr, text)
+  local ctx = get_context()
+  if not ctx then return end
+
   if util.is_upper(mark) then
-    local g = sigils[mark]
+    local g = ctx.sigils[mark]
     if g then
       g.note = text
     end
@@ -480,7 +565,7 @@ function M.set_annotation(mark, bufnr, text)
   end
   if util.is_lower(mark) then
     local key = local_annotation_key(mark, bufnr)
-    local_annotations[key] = text
+    ctx.local_annotations[key] = text
   end
 end
 
@@ -488,38 +573,50 @@ end
 ---@param mark string
 ---@param bufnr integer
 function M.delete_annotation(mark, bufnr)
+  local ctx = get_context()
+  if not ctx then return end
+
   if util.is_upper(mark) then
-    local g = sigils[mark]
+    local g = ctx.sigils[mark]
     if g then
       g.note = nil
     end
     return
   end
   if util.is_lower(mark) then
-    local_annotations[local_annotation_key(mark, bufnr)] = nil
+    ctx.local_annotations[local_annotation_key(mark, bufnr)] = nil
   end
 end
 
 -- === Persistence ===
 
 --- Save sigils and local annotations to disk as JSON
----@param path string|nil override path (defaults to persist_path)
+---@param path string|nil override path (defaults to context persist_path)
 function M.save(path)
-  path = path or persist_path
-  if not path then return end
+  local ctx = get_context()
+  if not ctx then 
+    return 
+  end
+
+  path = path or ctx.persist_path
+  if not path then 
+    return 
+  end
 
   local dir = vim.fn.fnamemodify(path, ':h')
   vim.fn.mkdir(dir, 'p')
 
   local payload = {
     version = 4,
-    sigils = sigils,
-    local_annotations = local_annotations,
-    project_files = project_files,
+    sigils = ctx.sigils,
+    local_annotations = ctx.local_annotations,
+    project_files = ctx.project_files,
   }
 
   local ok, json = pcall(vim.json.encode, payload)
-  if not ok then return end
+  if not ok then 
+    return 
+  end
 
   local f = io.open(path, 'w')
   if f then
@@ -529,22 +626,32 @@ function M.save(path)
 end
 
 --- Load sigils and local annotations from disk
----@param path string|nil override path (defaults to persist_path)
+---@param path string|nil override path (defaults to context persist_path)
 function M.load(path)
-  path = path or persist_path
-  if not path then return end
+  local ctx = get_context()
+  if not ctx then 
+    return 
+  end
+
+  path = path or ctx.persist_path
+  if not path then 
+    return 
+  end
 
   local f = io.open(path, 'r')
-  if not f then return end
+  if not f then 
+    return 
+  end
   local content = f:read('*a')
   f:close()
 
   if content and content ~= '' then
     local ok, data = pcall(vim.json.decode, content)
     if ok and type(data) == 'table' then
-      sigils = {}
-      local_annotations = {}
-      project_files = {}
+      ctx.sigils = {}
+      ctx.local_annotations = {}
+      ctx.project_files = {}
+
 
       -- V2+ schema: { version=2, sigils={...}, local_annotations={...} }
       if type(data.sigils) == 'table' then
@@ -561,7 +668,7 @@ function M.load(path)
                 value.note = type(value.note) == 'string' and value.note or nil
                 value.symbol = type(value.symbol) == 'string' and value.symbol or nil
                 value.content = type(value.content) == 'string' and value.content or nil
-                sigils[key] = value
+                ctx.sigils[key] = value
               end
             end
           end
@@ -581,7 +688,7 @@ function M.load(path)
                 value.note = type(value.note) == 'string' and value.note or nil
                 value.symbol = type(value.symbol) == 'string' and value.symbol or nil
                 value.content = type(value.content) == 'string' and value.content or nil
-                sigils[key] = value
+                ctx.sigils[key] = value
               end
             end
           end
@@ -591,7 +698,7 @@ function M.load(path)
       if type(data.local_annotations) == 'table' then
         for key, value in pairs(data.local_annotations) do
           if type(key) == 'string' and type(value) == 'string' then
-            local_annotations[key] = value
+            ctx.local_annotations[key] = value
           end
         end
       end
@@ -602,7 +709,7 @@ function M.load(path)
             -- Backward compatibility: legacy list of identities
             local id = normalize_stored_identity(value)
             if id then
-              table.insert(project_files, {
+              table.insert(ctx.project_files, {
                 id = id,
                 file = id,
                 line = 1,
@@ -615,7 +722,7 @@ function M.load(path)
             local raw_id = value.id or value.file
             local id = normalize_stored_identity(raw_id)
             if id then
-              table.insert(project_files, {
+              table.insert(ctx.project_files, {
                 id = id,
                 file = id,
                 line = tonumber(value.line) or 1,

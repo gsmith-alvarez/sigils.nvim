@@ -43,6 +43,26 @@ local defaults = {
     router = {
         enabled = true,
     },
+    fuzzy_rebake = {
+        enabled = true,
+        radius = 50,
+        notify = true,
+    },
+    picker = {
+        backend = 'snacks',
+        default_scope = 'all',
+        group_by = 'path',
+        sort_by = 'position',
+        show_stale = true,
+        show_annotations = true,
+        max_path_length = 42,
+        max_text_length = 48,
+        keymaps = {
+            delete = '<C-x>',
+            rebake = '<C-r>',
+            annotate = '<C-e>',
+        },
+    },
     auto_signcolumn = true,
 }
 
@@ -101,7 +121,6 @@ local function switch_project_context(bufnr)
     end
 
     state.save()
-    state.reset()
     state.set_project_root(new_root)
     state.set_path(project_persist_path(new_root))
     state.load()
@@ -480,8 +499,10 @@ function M.annotate(char)
 end
 
 function M.pick(opts)
-    picker.marks(opts or {})
+    picker.open(opts or {})
 end
+
+M.picker = picker
 
 function M.preview()
     local bufnr = vim.api.nvim_get_current_buf()
@@ -581,6 +602,7 @@ function M.setup(opts)
 
     signs.setup(config)
     nav.setup(config)
+    picker.setup(config.picker)
 
     setup_highlights()
 

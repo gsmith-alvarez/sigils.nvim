@@ -119,6 +119,7 @@ test('sigil lifecycle: set A-Z mark, persist, reload, restore', function()
 
   local state = require('sigils.state')
   state.set_project_root(test_root)
+  state.set_path(persist_file)
 
   -- Create a file and set a global mark
   local filepath = test_root .. '/main.lua'
@@ -145,8 +146,8 @@ test('sigil lifecycle: set A-Z mark, persist, reload, restore', function()
   -- Reset and reload
   vim.cmd('delmarks A')
   state.reset()
-  state.set_path(persist_file)
   state.set_project_root(test_root)
+  state.set_path(persist_file)
   state.load()
 
   -- Verify sigil survived
@@ -214,6 +215,7 @@ test('project-root isolation across persisted sigils with same relative path', f
   marks.setup({ keymaps = false, notify = false, persist = { path = persist1 } })
   local state = require('sigils.state')
   state.set_project_root(root1)
+  state.set_path(persist1)
 
   vim.cmd('edit ' .. vim.fn.fnameescape(file1))
   local b1 = vim.api.nvim_get_current_buf()

@@ -193,14 +193,35 @@ function M.smart_jump(char, jump_type)
 
   -- Check staleness
   local stale = false
+  local healed = false
   if sigil.content then
     local current_content = util.get_line_content(bufnr, target_line)
     if current_content ~= sigil.content then
       stale = true
+      
+      -- Attempt fuzzy rebake if enabled
+      local fr = config.fuzzy_rebake
+      if fr and fr.enabled then
+        local new_line = util.find_line_by_content(bufnr, sigil.content, target_line, fr.radius or 50)
+        if new_line then
+          target_line = new_line
+          stale = false
+          healed = true
+          
+          -- Update state and native mark
+          sigil.line = new_line
+          state.set_sigil(char, sigil)
+          state.save()
+          pcall(vim.fn.setpos, "'" .. char, { bufnr, new_line, 0, 0 })
+        end
+      end
     end
   end
 
-  return { jumped = true, stale = stale }
+  -- Re-jump to the (potentially healed) position
+  vim.api.nvim_win_set_cursor(0, { target_line, target_col })
+
+  return { jumped = true, stale = stale, healed = healed, line = target_line }
 end
 
 --- The core router for mark jumps. Returns a string for expr = true mappings.
@@ -234,7 +255,9 @@ function M.execute_smart_jump(char, jump_type)
   local result
   if util.is_upper(char) then
     result = M.smart_jump(char, jump_type)
-    if result.stale then
+    if result.healed and config.fuzzy_rebake and config.fuzzy_rebake.notify then
+      vim.notify("Sigil '" .. char .. "' was stale, but healed to line " .. result.line .. ".", vim.log.levels.INFO, { title = "Sigils" })
+    elseif result.stale then
       vim.notify("Sigil '" .. char .. "' is stale. Use rebake to update.", vim.log.levels.WARN, { title = "Sigils" })
     end
   else
