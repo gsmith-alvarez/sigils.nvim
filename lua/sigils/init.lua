@@ -149,13 +149,17 @@ end
 local function switch_project_context(bufnr)
     local new_root = detect_project_root(bufnr)
     if not new_root then
+        vim.notify('[sigils] BufEnter: No root detected for buffer ' .. bufnr, vim.log.levels.DEBUG)
         return false
     end
     local current_root = state.get_project_root()
+    vim.notify('[sigils] BufEnter: current_root=' .. (current_root or 'nil') .. ', new_root=' .. new_root, vim.log.levels.DEBUG)
     if current_root and vim.fn.fnamemodify(current_root, ':p') == vim.fn.fnamemodify(new_root, ':p') then
+        vim.notify('[sigils] BufEnter: Same root, no switch needed', vim.log.levels.DEBUG)
         return false
     end
 
+    vim.notify('[sigils] Switching context from ' .. (current_root or 'nil') .. ' to ' .. new_root, vim.log.levels.INFO)
     state.save()
     state.set_project_root(new_root)
     state.set_path(project_persist_path(new_root))
