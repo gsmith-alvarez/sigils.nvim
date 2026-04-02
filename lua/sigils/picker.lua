@@ -537,13 +537,6 @@ backends.snacks = {
       table.insert(final_entries, safe)
     end
 
-    -- Use a finder for better stability in Snacks
-    local function sigils_finder(cb)
-      for _, e in ipairs(final_entries) do
-        cb(e)
-      end
-    end
-
     Snacks.picker({
       source = "sigils",
       title = string.format(
@@ -553,7 +546,7 @@ backends.snacks = {
         counts.sigils,
         counts.stale
       ),
-      finder = sigils_finder,
+      items = final_entries,
       format = function(entry)
         if entry.is_header then
           return { { entry.text, entry.hl or 'Directory' } }
