@@ -119,30 +119,33 @@ end
 ---@return string|nil
 local function detect_project_root(bufnr)
     local project_roots = config.project_roots or {}
+    local buf_path = vim.api.nvim_buf_get_name(bufnr)
+    
+    vim.notify('[sigils] detect_project_root called for bufnr=' .. bufnr .. ', path=' .. buf_path .. ', explicit_count=' .. (#(project_roots.explicit or {})), vim.log.levels.DEBUG)
     
     -- Priority 1: Check explicit roots
     local root = util.explicit_root(bufnr, project_roots.explicit)
     if root then
-        vim.notify('[sigils] Detected explicit root: ' .. root, vim.log.levels.INFO)
+        vim.notify('[sigils] ✓ Detected explicit root: ' .. root, vim.log.levels.WARN)
         return root
     end
     
     -- Priority 2: Check git root
     root = util.git_root(bufnr)
     if root then
-        vim.notify('[sigils] Detected git root: ' .. root, vim.log.levels.INFO)
+        vim.notify('[sigils] ⚠ Detected git root: ' .. root, vim.log.levels.WARN)
         return root
     end
     
     -- Priority 3: Check marker-based roots
     root = util.marker_root(bufnr, project_roots.markers)
     if root then
-        vim.notify('[sigils] Detected marker root: ' .. root, vim.log.levels.INFO)
+        vim.notify('[sigils] ◆ Detected marker root: ' .. root, vim.log.levels.WARN)
         return root
     end
     
     -- Fallback: current working directory
-    vim.notify('[sigils] No project root detected, will use getcwd()', vim.log.levels.WARN)
+    vim.notify('[sigils] ✗ No project root detected, will use getcwd()', vim.log.levels.WARN)
     return nil
 end
 
