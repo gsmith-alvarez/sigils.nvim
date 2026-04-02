@@ -77,7 +77,15 @@ function M.get_items(opts)
       local marks = state.get_marks(bufnr)
       local buf_name = vim.api.nvim_buf_get_name(bufnr)
       local line_count = vim.api.nvim_buf_line_count(bufnr)
-      local buf_root = util.git_root(bufnr)
+      local active_root = state.get_project_root()
+      local git_root = util.git_root(bufnr)
+      local buf_root = active_root
+      if git_root and active_root and vim.fn.fnamemodify(git_root, ':p') == vim.fn.fnamemodify(active_root, ':p') then
+        buf_root = git_root
+      end
+      if not buf_root then
+        buf_root = git_root
+      end
 
       for char, data in pairs(marks) do
         if util.is_lower(char) then
