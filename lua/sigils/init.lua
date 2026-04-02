@@ -659,6 +659,7 @@ function M.setup(opts)
 
     -- Detect project root with priority: explicit > git > markers > getcwd
     local root = detect_project_root(0) or vim.fn.getcwd()
+    vim.notify('[sigils] Setup: Initial root detected as: ' .. root, vim.log.levels.WARN)
     state.set_project_root(root)
 
     -- Configure persistence
