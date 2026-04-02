@@ -250,7 +250,7 @@ function M.rehydrate_project_entry(bufnr)
     return nil
   end
 
-  local root = util.git_root(bufnr)
+  local root = active_root or util.git_root(bufnr)
   if not root then return nil end
 
   local ctx = get_context(root)
@@ -441,7 +441,7 @@ function M.update_sigil_from_mark(char, bufnr)
   local buf_name = vim.api.nvim_buf_get_name(bufnr)
   if buf_name == '' then return end
 
-  local root = util.git_root(bufnr) or active_root
+  local root = active_root or util.git_root(bufnr)
   if not root then return end
 
   local ctx = get_context(root)
@@ -499,7 +499,7 @@ function M.restore_sigils(bufnr)
   local buf_name = vim.api.nvim_buf_get_name(bufnr)
   if buf_name == '' then return end
 
-  local root = util.git_root(bufnr) or active_root
+  local root = active_root or util.git_root(bufnr)
   if not root then return end
 
   local ctx = get_context(root)
