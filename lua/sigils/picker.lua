@@ -355,8 +355,9 @@ local function delete_item(item)
 
   if util.is_upper(item.mark) then
     pcall(vim.fn.setpos, "'" .. item.mark, { 0, 0, 0, 0 })
-    state.delete_sigil(item.mark)
-    state.save_now()
+    -- Delete from the correct project context
+    state.delete_sigil(item.mark, item.project_root)
+    state.save_now(nil, item.project_root)
   else
     pcall(vim.cmd, 'delmarks ' .. item.mark)
   end
@@ -387,8 +388,10 @@ local function rebake_item(item)
   vim.api.nvim_set_current_buf(bufnr)
   vim.api.nvim_win_set_cursor(0, { line, 0 })
   vim.cmd('normal! m' .. item.mark)
-  state.update_sigil_from_mark(item.mark, bufnr)
-  state.save_now()
+  local ok, root = state.update_sigil_from_mark(item.mark, bufnr)
+  if ok and root then
+    state.save_now(nil, root)
+  end
   state.invalidate(bufnr)
 end
 
@@ -637,7 +640,7 @@ backends.snacks = {
               if text ~= nil then
                 local normalized = text == '' and nil or text
                 state.set_annotation(m.mark, m.bufnr, normalized)
-                state.save_now()
+                state.save_now(nil, m.project_root)
                 M.open({ scope = opts.scope })
               end
             end)

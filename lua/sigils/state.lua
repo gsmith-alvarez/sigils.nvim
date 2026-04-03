@@ -415,11 +415,12 @@ end
 
 --- Delete a sigil entry
 ---@param char string A-Z mark character
-function M.delete_sigil(char)
+---@param root string|nil project root (defaults to active)
+function M.delete_sigil(char, root)
   if type(char) ~= 'string' or #char ~= 1 or not util.is_upper(char) then
     return
   end
-  local ctx = get_context()
+  local ctx = get_context(root)
   if ctx then
     ctx.sigils[char] = nil
   end
