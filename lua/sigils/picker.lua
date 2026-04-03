@@ -73,18 +73,23 @@ function M.get_items(opts)
   end
 
   if include_local then
+    -- Get init module for project root detection (may not be loaded in tests)
+    local sigils_init = nil
+    pcall(function() sigils_init = require('sigils') end)
+    
     for _, bufnr in ipairs(buffers) do
       local marks = state.get_marks(bufnr)
       local buf_name = vim.api.nvim_buf_get_name(bufnr)
       local line_count = vim.api.nvim_buf_line_count(bufnr)
-      local active_root = state.get_project_root()
-      local git_root = util.git_root(bufnr)
-      local buf_root = active_root
-      if git_root and active_root and vim.fn.fnamemodify(git_root, ':p') == vim.fn.fnamemodify(active_root, ':p') then
-        buf_root = git_root
+      
+      -- Detect the actual project root for this buffer
+      local buf_root = nil
+      if sigils_init and sigils_init.detect_buffer_root then
+        buf_root = sigils_init.detect_buffer_root(bufnr)
       end
+      -- Fallback to git root if init module not available
       if not buf_root then
-        buf_root = git_root
+        buf_root = util.git_root(bufnr)
       end
 
       for char, data in pairs(marks) do
@@ -410,7 +415,11 @@ backends.snacks = {
     local multi_project = vim.tbl_count(projects) > 1
 
     local entries = {}
-    local middle_width = config.max_text_length
+    -- Reduce middle column width when in multi-project mode to account for extra indentation
+    -- Multi-project adds ~8 chars of indent (project header + path header + file header + item)
+    local middle_width = multi_project 
+      and math.max(24, config.max_text_length - 8) 
+      or config.max_text_length
     
     local function process_items(subset, level)
       local indent = string.rep('  ', level or 0)

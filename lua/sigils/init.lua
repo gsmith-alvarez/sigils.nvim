@@ -9,6 +9,7 @@ local M = {}
 local config = {}
 local augroup = nil
 local buffer_roots = {}
+local buffer_paths = {}
 
 local defaults = {
     builtin_marks = {},
@@ -118,9 +119,13 @@ end
 --- Detect project root with priority: explicit > git > markers > getcwd
 ---@param bufnr integer
 ---@return string|nil
+--- Detect project root with priority: explicit > git > markers > nil
+---@param bufnr integer
+---@return string|nil
 local function detect_project_root(bufnr)
-    if bufnr > 0 and buffer_roots[bufnr] then
-        return buffer_roots[bufnr]
+    local buf_name = vim.api.nvim_buf_get_name(bufnr)
+    if bufnr > 0 and buf_name ~= '' and buffer_roots[buf_name] then
+        return buffer_roots[buf_name]
     end
 
     local project_roots = config.project_roots or {}
@@ -128,26 +133,33 @@ local function detect_project_root(bufnr)
     -- Priority 1: Check explicit roots
     local root = util.explicit_root(bufnr, project_roots.explicit)
     if root then
-        buffer_roots[bufnr] = root
+        if buf_name ~= '' then buffer_roots[buf_name] = root end
         return root
     end
     
     -- Priority 2: Check git root
     root = util.git_root(bufnr)
     if root then
-        buffer_roots[bufnr] = root
+        if buf_name ~= '' then buffer_roots[buf_name] = root end
         return root
     end
     
     -- Priority 3: Check marker-based roots
     root = util.marker_root(bufnr, project_roots.markers)
     if root then
-        buffer_roots[bufnr] = root
+        if buf_name ~= '' then buffer_roots[buf_name] = root end
         return root
     end
     
     -- Fallback: current working directory
     return nil
+end
+
+--- Public API to detect buffer's project root (for picker, etc.)
+---@param bufnr integer
+---@return string|nil
+function M.detect_buffer_root(bufnr)
+    return detect_project_root(bufnr)
 end
 
 local function switch_project_context(bufnr)
@@ -268,6 +280,16 @@ local function setup_autocmds()
         end,
     })
 
+    vim.api.nvim_create_autocmd('BufFilePost', {
+        group = augroup,
+        callback = function(args)
+            local buf_name = vim.api.nvim_buf_get_name(args.buf)
+            if buf_name ~= '' then
+                buffer_roots[buf_name] = nil
+            end
+        end,
+    })
+
     vim.api.nvim_create_autocmd('MarkSet', {
         group = augroup,
         callback = function(args)
@@ -284,19 +306,22 @@ local function setup_autocmds()
                 end
                 local buf_name = vim.api.nvim_buf_get_name(bufnr)
                 if buf_name ~= '' then
-                    local changed = false
+                    local roots_to_save = {}
                     for _, entry in ipairs(vim.fn.getmarklist()) do
                         local char = entry.mark:sub(2)
                         if util.is_upper(char) then
                             local mark_file = vim.fn.fnamemodify(entry.file, ':p')
                             if mark_file == buf_name then
-                                local ok = state.update_sigil_from_mark(char, bufnr)
-                                if ok then changed = true end
+                                local ok, root = state.update_sigil_from_mark(char, bufnr)
+                                if ok and root then
+                                    roots_to_save[root] = true
+                                end
                             end
                         end
                     end
-                    if changed then
-                        state.save()
+                    -- Save each modified context
+                    for root, _ in pairs(roots_to_save) do
+                        state.save(nil, root)
                     end
                 end
             end)
@@ -322,7 +347,8 @@ local function setup_autocmds()
                     end
                 end
             end
-            state.save_now()
+            -- Save ALL loaded contexts, not just the active one
+            state.save_all_now()
         end,
     })
 end
@@ -351,8 +377,10 @@ function M.set(char)
         notify_set(char)
         if util.is_upper(char) then
             local bufnr = vim.api.nvim_get_current_buf()
-            state.update_sigil_from_mark(char, bufnr)
-            state.save()
+            local ok, root = state.update_sigil_from_mark(char, bufnr)
+            if ok and root then
+                state.save(nil, root)
+            end
         end
     else
         vim.ui.input({ prompt = 'Mark: ' }, function(input)
@@ -361,8 +389,10 @@ function M.set(char)
                 notify_set(input)
                 if util.is_upper(input) then
                     local bufnr = vim.api.nvim_get_current_buf()
-                    state.update_sigil_from_mark(input, bufnr)
-                    state.save()
+                    local ok, root = state.update_sigil_from_mark(input, bufnr)
+                    if ok and root then
+                        state.save(nil, root)
+                    end
                 end
             end
         end)
@@ -478,6 +508,7 @@ function M.annotate(char)
     local bufnr = vim.api.nvim_get_current_buf()
     state.invalidate(bufnr)
     local marks = state.get_marks(bufnr)
+    local buf_root = detect_project_root(bufnr)
 
     local function do_annotate(mark_char)
         if util.is_upper(mark_char) and not state.get_sigil(mark_char) then
@@ -493,7 +524,12 @@ function M.annotate(char)
                     text = nil
                 end
                 state.set_annotation(mark_char, bufnr, text)
-                state.save()
+                -- Save to the buffer's project root context
+                if buf_root then
+                    state.save(nil, buf_root)
+                else
+                    state.save()
+                end
                 if text then
                     notify('Annotation set for mark `' .. mark_char .. '`')
                 else
@@ -626,8 +662,10 @@ function M.rebake()
         if input and #input == 1 and util.is_upper(input) then
             local bufnr = vim.api.nvim_get_current_buf()
             vim.cmd('normal! m' .. input)
-            state.update_sigil_from_mark(input, bufnr)
-            state.save()
+            local ok, root = state.update_sigil_from_mark(input, bufnr)
+            if ok and root then
+                state.save(nil, root)
+            end
             signs.refresh(bufnr)
             notify('Sigil `' .. input .. '` rebaked')
         end
@@ -639,6 +677,9 @@ function M.setup(opts)
     config = vim.tbl_deep_extend('force', defaults, opts)
 
     state.reset()
+    
+    -- Register buffer root detector so state can detect correct project for sigils
+    state.set_buffer_root_detector(detect_project_root)
 
     signs.setup(config)
     nav.setup(config)

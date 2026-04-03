@@ -10,6 +10,26 @@ local contexts = {}
 local active_root = nil
 local save_timer = nil
 
+-- Callback for detecting buffer's project root (set by init.lua)
+local detect_buffer_root_fn = nil
+
+--- Register a function to detect buffer's project root
+---@param fn function(bufnr: integer): string|nil
+function M.set_buffer_root_detector(fn)
+  detect_buffer_root_fn = fn
+end
+
+--- Detect project root for a buffer using registered detector or fallback
+---@param bufnr integer
+---@return string|nil
+local function detect_buffer_root(bufnr)
+  if detect_buffer_root_fn then
+    return detect_buffer_root_fn(bufnr)
+  end
+  -- Fallback to git root if no detector registered
+  return util.git_root(bufnr)
+end
+
 local function get_context(root)
   root = root or active_root
   if not root then return nil end
@@ -423,24 +443,31 @@ end
 ---@param char string A-Z mark character
 ---@param bufnr integer buffer where the mark is set
 ---@return boolean changed true if state was updated
+---@return string|nil root the project root where the sigil was stored
 function M.update_sigil_from_mark(char, bufnr)
   if type(char) ~= 'string' or #char ~= 1 or not util.is_upper(char) then
-    return false
+    return false, nil
   end
   
-  if not vim.api.nvim_buf_is_valid(bufnr) then return false end
+  if not vim.api.nvim_buf_is_valid(bufnr) then return false, nil end
   local buf_name = vim.api.nvim_buf_get_name(bufnr)
-  if buf_name == '' then return false end
+  if buf_name == '' then return false, nil end
 
-  local root = active_root or util.git_root(bufnr)
-  if not root then return false end
+  -- Detect the correct project root for THIS buffer, not the active context
+  local root = detect_buffer_root(bufnr) or active_root
+  if not root then return false, nil end
 
   local ctx = get_context(root)
-  if not ctx then return false end
+  if not ctx then return false, nil end
+  
+  -- Ensure this context has a persist path
+  if not ctx.persist_path then
+    ctx.persist_path = root .. '/.nvim/sigils.json'
+  end
 
   -- Get mark position
   local pos = vim.api.nvim_buf_get_mark(bufnr, char)
-  if pos[1] == 0 then return false end -- mark not set
+  if pos[1] == 0 then return false, nil end -- mark not set
 
   local abs_root = vim.fn.fnamemodify(root, ':p')
   local prefix = abs_root:sub(-1) == '/' and abs_root or (abs_root .. '/')
@@ -460,7 +487,7 @@ function M.update_sigil_from_mark(char, bufnr)
   
   -- Check if anything changed
   if existing and existing.file == identity and existing.line == pos[1] and existing.content == content then
-    return false
+    return false, nil
   end
 
   local note = existing and existing.note or nil
@@ -471,7 +498,7 @@ function M.update_sigil_from_mark(char, bufnr)
     note = note,
     content = content,
   }
-  return true
+  return true, root
 end
 
 --- Restore sigil marks into a buffer if its file matches any sigil
@@ -576,7 +603,8 @@ end
 --- Save sigils and local annotations to disk as JSON.
 --- This operation is debounced by default to avoid excessive disk I/O.
 ---@param path string|nil override path (defaults to context persist_path)
-function M.save(path)
+---@param root string|nil specific root to save (defaults to active)
+function M.save(path, root)
   if save_timer then
     save_timer:stop()
     save_timer = nil
@@ -584,14 +612,24 @@ function M.save(path)
 
   save_timer = vim.defer_fn(function()
     save_timer = nil
-    M.save_now(path)
+    M.save_now(path, root)
   end, 200)
+end
+
+--- Save all loaded contexts that have persist paths
+function M.save_all_now()
+  for root, ctx in pairs(contexts) do
+    if ctx.persist_path then
+      M.save_now(nil, root)
+    end
+  end
 end
 
 --- Immediate save without debouncing
 ---@param path string|nil
-function M.save_now(path)
-  local ctx = get_context()
+---@param root string|nil specific root to save (defaults to active)
+function M.save_now(path, root)
+  local ctx = get_context(root)
   if not ctx then 
     return 
   end
