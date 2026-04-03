@@ -10,6 +10,7 @@ local function test(name, fn)
 end
 
 test('full lifecycle: setup, set a-z, navigate, signs', function()
+  pcall(vim.api.nvim_del_augroup_by_name, 'sigils_nvim')
   package.loaded['sigils'] = nil
   package.loaded['sigils.state'] = nil
   package.loaded['sigils.signs'] = nil
@@ -134,7 +135,7 @@ test('sigil lifecycle: set A-Z mark, persist, reload, restore', function()
 
   -- Update and save sigil
   state.update_sigil_from_mark('A', bufnr)
-  state.save()
+  state.save_now()
 
   -- Verify sigil
   local g = state.get_sigil('A')
@@ -222,7 +223,7 @@ test('project-root isolation across persisted sigils with same relative path', f
   vim.api.nvim_win_set_cursor(0, { 2, 0 })
   vim.cmd('normal! mA')
   state.update_sigil_from_mark('A', b1)
-  state.save()
+  state.save_now()
 
   state.reset()
   state.set_project_root(root2)

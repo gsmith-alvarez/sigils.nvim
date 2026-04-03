@@ -374,14 +374,14 @@ test('switches project context on BufEnter without leaking entries', function()
   state.set_project_root(root1)
   state.set_path(root1 .. '/.nvim/sigils.json')
   state.toggle_project_file(file1)
-  state.save()
+  state.save_now()
 
   -- Seed root2 context + persist
   state.reset()
   state.set_project_root(root2)
   state.set_path(root2 .. '/.nvim/sigils.json')
   state.toggle_project_file(file2)
-  state.save()
+  state.save_now()
 
   -- Start in root1
   state.reset()
@@ -421,7 +421,7 @@ test('setup rehydrates loaded buffers that existed before setup', function()
   state.set_project_root(root)
   state.set_path(root .. '/.nvim/sigils.json')
   state.set_sigil('A', { file = 'preloaded.lua', line = 2, content = 'line 2' })
-  state.save()
+  state.save_now()
 
   package.loaded['sigils'] = nil
   local marks = require('sigils')

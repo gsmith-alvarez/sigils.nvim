@@ -37,14 +37,13 @@ test('fuzzy rebake finds line moved by offset', function()
   vim.bo[bufnr].modified = false
   
   -- Manually setup a sigil that is now stale
+  state.set_project_root(root)
   state.set_sigil('A', {
     file = 'test.lua',
     line = 2, -- old position
     content = 'target content'
   })
   
-  state.set_project_root(root)
-
   local result = nav.smart_jump('A')
   
   assert(result.jumped == true, "Should have jumped")

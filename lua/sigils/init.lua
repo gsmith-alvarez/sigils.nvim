@@ -8,6 +8,7 @@ local M = {}
 
 local config = {}
 local augroup = nil
+local buffer_roots = {}
 
 local defaults = {
     builtin_marks = {},
@@ -118,23 +119,30 @@ end
 ---@param bufnr integer
 ---@return string|nil
 local function detect_project_root(bufnr)
+    if bufnr > 0 and buffer_roots[bufnr] then
+        return buffer_roots[bufnr]
+    end
+
     local project_roots = config.project_roots or {}
     
     -- Priority 1: Check explicit roots
     local root = util.explicit_root(bufnr, project_roots.explicit)
     if root then
+        buffer_roots[bufnr] = root
         return root
     end
     
     -- Priority 2: Check git root
     root = util.git_root(bufnr)
     if root then
+        buffer_roots[bufnr] = root
         return root
     end
     
     -- Priority 3: Check marker-based roots
     root = util.marker_root(bufnr, project_roots.markers)
     if root then
+        buffer_roots[bufnr] = root
         return root
     end
     
@@ -249,8 +257,8 @@ local function setup_autocmds()
                 state.restore_sigils(args.buf)
                 local result = state.rehydrate_project_entry(args.buf)
                 if result and result.matched then
-                    state.save()
                     if result.stale then
+                        state.save()
                         local name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(args.buf), ':t')
                         notify('Project entry stale: ' .. name, vim.log.levels.WARN)
                     end
@@ -265,39 +273,33 @@ local function setup_autocmds()
         callback = function(args)
             local bufnr = args.buf
             state.invalidate(bufnr)
+            -- Refresh signs immediately so gutter updates without delay
+            if vim.api.nvim_buf_is_valid(bufnr) then
+                signs.refresh(bufnr)
+            end
+            -- Defer file I/O and sigil updates to avoid blocking
             vim.schedule(function()
                 if not vim.api.nvim_buf_is_valid(bufnr) then
                     return
                 end
-                signs.refresh(bufnr)
-                -- Update any A-Z sigils pointing to this buffer
                 local buf_name = vim.api.nvim_buf_get_name(bufnr)
                 if buf_name ~= '' then
+                    local changed = false
                     for _, entry in ipairs(vim.fn.getmarklist()) do
                         local char = entry.mark:sub(2)
                         if util.is_upper(char) then
                             local mark_file = vim.fn.fnamemodify(entry.file, ':p')
                             if mark_file == buf_name then
-                                state.update_sigil_from_mark(char, bufnr)
+                                local ok = state.update_sigil_from_mark(char, bufnr)
+                                if ok then changed = true end
                             end
                         end
                     end
-                    state.save()
+                    if changed then
+                        state.save()
+                    end
                 end
             end)
-        end,
-    })
-
-    vim.api.nvim_create_autocmd('FileType', {
-        group = augroup,
-        pattern = 'aerial',
-        callback = function()
-            local ok_aerial, aerial_mod = pcall(require, 'sigils.aerial')
-            if ok_aerial then
-                vim.schedule(function()
-                    aerial_mod.overlay_marks(state)
-                end)
-            end
         end,
     })
 
@@ -320,7 +322,7 @@ local function setup_autocmds()
                     end
                 end
             end
-            state.save()
+            state.save_now()
         end,
     })
 end
@@ -387,8 +389,7 @@ function M.set_next()
         return
     end
     vim.cmd('normal! m' .. char)
-    state.invalidate(bufnr)
-    signs.refresh(bufnr)
+    -- signs.refresh(bufnr) is already handled by MarkSet autocmd
     notify_set(char)
 end
 
@@ -397,7 +398,6 @@ function M.toggle()
     local cursor = vim.api.nvim_win_get_cursor(0)
     local cur_line = cursor[1]
 
-    state.invalidate(bufnr)
     local marks = state.get_marks(bufnr)
 
     local marks_on_line = {}
@@ -411,6 +411,8 @@ function M.toggle()
         for _, char in ipairs(marks_on_line) do
             vim.cmd('delmarks ' .. char)
         end
+        -- signs.refresh(bufnr) is already handled by MarkSet autocmd (if we were setting, but for delete it might not fire)
+        -- Actually MarkSet only fires when a mark is SET. delmarks does NOT fire MarkSet.
         state.invalidate(bufnr)
         signs.refresh(bufnr)
         notify('Marks deleted from line ' .. cur_line)

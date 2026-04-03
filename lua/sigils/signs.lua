@@ -46,9 +46,6 @@ function M.refresh(bufnr)
         sign_text = char,
         sign_hl_group = sign_cfg.hl,
         priority = sign_cfg.priority,
-        -- Metadata for status column plugins
-        sigil = char,
-        sigil_type = util.is_upper(char) and 'sigil' or 'local',
       })
     end
   end

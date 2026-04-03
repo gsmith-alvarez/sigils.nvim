@@ -55,11 +55,23 @@ function M.is_excluded(bufnr, config)
   return false
 end
 
+local root_cache = {}
+
 --- Get git root for a buffer
 ---@param bufnr integer
 ---@return string|nil
 function M.git_root(bufnr)
-  return vim.fs.root(bufnr, '.git')
+  local name = vim.api.nvim_buf_get_name(bufnr)
+  if name == '' then
+    return vim.fs.root(vim.fn.getcwd(), '.git')
+  end
+  local dir = vim.fn.fnamemodify(name, ':p:h')
+  if root_cache[dir] then
+    return root_cache[dir]
+  end
+  local root = vim.fs.root(bufnr, '.git')
+  root_cache[dir] = root
+  return root
 end
 
 --- Check if a path is under an explicit project root

@@ -49,6 +49,7 @@ test('build_items includes annotation when present', function()
   local state = require('sigils.state')
   local picker = require('sigils.picker')
   state.reset()
+  state.set_project_root('/tmp')
 
   state.set_sigil('A', { file = 'bar.lua', line = 1, note = 'entry point', content = 'function main()' })
 
@@ -83,6 +84,7 @@ test('build_items includes sigil marks', function()
   local state = require('sigils.state')
   local picker = require('sigils.picker')
   state.reset()
+  state.set_project_root('/tmp')
 
   state.set_sigil('A', { file = 'src/main.lua', line = 5, note = 'entry', content = 'fn main()' })
 

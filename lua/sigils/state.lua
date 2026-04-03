@@ -8,6 +8,7 @@ local cache = {}
 -- Project Context Registry: { [root] = { sigils = {}, local_annotations = {}, project_files = {}, persist_path = "" } }
 local contexts = {}
 local active_root = nil
+local save_timer = nil
 
 local function get_context(root)
   root = root or active_root
@@ -145,16 +146,11 @@ local function build_project_entry(path, bufnr)
 
   local line = 1
   local content = nil
-  local symbol = nil
   if target_buf and vim.api.nvim_buf_is_valid(target_buf) then
     if target_buf == vim.api.nvim_get_current_buf() then
       line = vim.api.nvim_win_get_cursor(0)[1]
     end
     content = util.get_line_content(target_buf, line)
-    local ok_aerial, aerial_mod = pcall(require, 'sigils.aerial')
-    if ok_aerial and aerial_mod.is_available() then
-      symbol = aerial_mod.get_symbol(target_buf, line)
-    end
   end
 
   return {
@@ -163,7 +159,6 @@ local function build_project_entry(path, bufnr)
     line = line,
     content = content,
     note = nil,
-    symbol = symbol,
   }
 end
 
@@ -297,11 +292,6 @@ function M.rehydrate_project_entry(bufnr)
   entry.line = line
   entry.content = current_content
 
-  local ok_aerial, aerial_mod = pcall(require, 'sigils.aerial')
-  if ok_aerial and aerial_mod.is_available() then
-    entry.symbol = aerial_mod.get_symbol(bufnr, line)
-  end
-
   return { matched = true, stale = stale }
 end
 
@@ -432,24 +422,25 @@ end
 --- Build a sigil entry from a live A-Z mark in a buffer
 ---@param char string A-Z mark character
 ---@param bufnr integer buffer where the mark is set
+---@return boolean changed true if state was updated
 function M.update_sigil_from_mark(char, bufnr)
   if type(char) ~= 'string' or #char ~= 1 or not util.is_upper(char) then
-    return
+    return false
   end
   
-  if not vim.api.nvim_buf_is_valid(bufnr) then return end
+  if not vim.api.nvim_buf_is_valid(bufnr) then return false end
   local buf_name = vim.api.nvim_buf_get_name(bufnr)
-  if buf_name == '' then return end
+  if buf_name == '' then return false end
 
   local root = active_root or util.git_root(bufnr)
-  if not root then return end
+  if not root then return false end
 
   local ctx = get_context(root)
-  if not ctx then return end
+  if not ctx then return false end
 
   -- Get mark position
   local pos = vim.api.nvim_buf_get_mark(bufnr, char)
-  if pos[1] == 0 then return end -- mark not set
+  if pos[1] == 0 then return false end -- mark not set
 
   local abs_root = vim.fn.fnamemodify(root, ':p')
   local prefix = abs_root:sub(-1) == '/' and abs_root or (abs_root .. '/')
@@ -464,31 +455,23 @@ function M.update_sigil_from_mark(char, bufnr)
 
   local content = util.get_line_content(bufnr, pos[1])
 
-  -- Preserve existing note and symbol if sigil already exists
+  -- Preserve existing note if sigil already exists
   local existing = ctx.sigils[char]
+  
+  -- Check if anything changed
+  if existing and existing.file == identity and existing.line == pos[1] and existing.content == content then
+    return false
+  end
+
   local note = existing and existing.note or nil
-  local symbol = existing and existing.symbol or nil
 
   ctx.sigils[char] = {
     file = identity,
     line = pos[1],
     note = note,
-    symbol = symbol,
     content = content,
   }
-
-  -- Query aerial for symbol context (graceful if not available)
-  local ok_aerial, aerial_mod = pcall(require, 'sigils.aerial')
-  if ok_aerial and aerial_mod.is_available() then
-    local sym = aerial_mod.get_symbol(bufnr, pos[1])
-    if sym then
-      ctx.sigils[char].symbol = sym
-      -- Default note to symbol name if no note exists
-      if not ctx.sigils[char].note then
-        ctx.sigils[char].note = sym
-      end
-    end
-  end
+  return true
 end
 
 --- Restore sigil marks into a buffer if its file matches any sigil
@@ -590,9 +573,24 @@ end
 
 -- === Persistence ===
 
---- Save sigils and local annotations to disk as JSON
+--- Save sigils and local annotations to disk as JSON.
+--- This operation is debounced by default to avoid excessive disk I/O.
 ---@param path string|nil override path (defaults to context persist_path)
 function M.save(path)
+  if save_timer then
+    save_timer:stop()
+    save_timer = nil
+  end
+
+  save_timer = vim.defer_fn(function()
+    save_timer = nil
+    M.save_now(path)
+  end, 200)
+end
+
+--- Immediate save without debouncing
+---@param path string|nil
+function M.save_now(path)
   local ctx = get_context()
   if not ctx then 
     return 
@@ -604,7 +602,9 @@ function M.save(path)
   end
 
   local dir = vim.fn.fnamemodify(path, ':h')
-  vim.fn.mkdir(dir, 'p')
+  if vim.fn.isdirectory(dir) == 0 then
+    vim.fn.mkdir(dir, 'p')
+  end
 
   local payload = {
     version = 4,
