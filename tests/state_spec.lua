@@ -589,7 +589,7 @@ test('load migrates legacy project_files string identities to stable entries', f
   local f = io.open(file, 'w'); f:write('legacy\n'); f:close()
   local persist = root .. '/.nvim/sigils.json'
 
-  local raw = [[{"version":3,"project_files":["src/legacy.lua"]}]]
+  local raw = vim.json.encode({ [root] = { version = 3, project_files = { 'src/legacy.lua' } } })
   local out = io.open(persist, 'w')
   out:write(raw)
   out:close()
@@ -680,7 +680,9 @@ test('load normalizes mixed legacy identities to current project root', function
   local inside = root .. '/src/app.lua'
   local f = io.open(inside, 'w'); f:write('z\n'); f:close()
 
-  local raw = [[{"version":3,"sigils":{"A":{"file":"]] .. inside .. [[","line":1}},"project_files":["]] .. inside .. [["]}]]
+  local raw = vim.json.encode({
+    [root] = { version = 3, sigils = { A = { file = inside, line = 1 } }, project_files = { inside } }
+  })
   local out = io.open(persist, 'w')
   out:write(raw)
   out:close()
@@ -704,7 +706,9 @@ test('load drops invalid sigil entries with bad shape', function()
   local root = vim.fn.tempname()
   vim.fn.mkdir(root .. '/.nvim', 'p')
   local persist = root .. '/.nvim/sigils.json'
-  local raw = [[{"version":4,"sigils":{"A":{"line":"bad"},"B":{"file":"x.lua","line":2}}}]]
+  local raw = vim.json.encode({
+    [root] = { version = 4, sigils = { A = { line = 'bad' }, B = { file = 'x.lua', line = 2 } } }
+  })
   local out = io.open(persist, 'w')
   out:write(raw)
   out:close()

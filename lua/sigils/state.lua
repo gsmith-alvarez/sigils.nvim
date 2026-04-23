@@ -40,9 +40,13 @@
 --- on explicit invalidate() calls before navigation.
 ---
 --- ## Persistence
---- Each project is saved to its own JSON file under stdpath('state')/sigils/.
---- Saves are debounced per-root (200 ms) so rapid mark setting doesn't
---- hammer the disk. A global save_all_now() is called on VimLeavePre.
+--- All projects share a single JSON file: stdpath('state')/sigils.json.
+--- The file is keyed by project root so each root's data is independent:
+---   { ["/path/to/project"] = { version, sigils, … }, … }
+--- Saves are debounced per-root (200 ms) so rapid mark changes don't hammer
+--- the disk. save_now() always writes every in-memory context so no project
+--- data is silently dropped when two projects are open in the same session.
+--- A final save_all_now() is called on VimLeavePre.
 
 local util = require('sigils.util')
 
@@ -71,7 +75,6 @@ local M = {}
 ---@field sigils            table<string, SigilEntry>
 ---@field local_annotations table<string, string>
 ---@field project_files     ProjectEntry[]
----@field persist_path      string|nil
 
 -- ============================================================
 -- Module-level state
@@ -92,6 +95,11 @@ local active_root = nil
 --- cancel a pending save for root B (a bug that existed with a single timer).
 ---@type table<string, uv_timer_t>
 local save_timers = {}
+
+--- Absolute path to the single shared JSON file for all projects.
+--- Set once during setup() via M.set_path(); never changes mid-session.
+---@type string|nil
+local persist_path = nil
 
 --- Injected by init.lua so state can detect which project root owns a given
 --- buffer without importing init.lua (which would create a circular require).
@@ -135,7 +143,6 @@ local function get_context(root)
       sigils            = {},
       local_annotations = {},
       project_files     = {},
-      persist_path      = nil,
     }
   end
   return contexts[root]
@@ -267,17 +274,18 @@ function M.reset()
   cache = {}
   contexts = {}
   active_root = nil
+  persist_path = nil
 end
 
 -- ============================================================
 -- Active root API
 -- ============================================================
 
---- Set the path where the active context will be persisted.
----@param path string  absolute path to the .json file
+--- Set the path to the shared JSON file that stores all project contexts.
+--- Called once during setup(). Changing this mid-session is unsupported.
+---@param path string  absolute path to sigils.json
 function M.set_path(path)
-  local ctx = get_context()
-  if ctx then ctx.persist_path = path end
+  persist_path = path
 end
 
 --- Switch the active project context to `root`, creating it if new.
@@ -441,12 +449,6 @@ function M.update_sigil_from_mark(char, bufnr)
 
   local ctx = get_context(root)
   if not ctx then return false, nil end
-
-  if not ctx.persist_path then
-    local state_dir = vim.fn.stdpath('state') .. '/sigils'
-    local encoded = root:gsub('/', '%%')
-    ctx.persist_path = state_dir .. '/' .. encoded .. '.json'
-  end
 
   local pos = vim.api.nvim_buf_get_mark(bufnr, char)
   if pos[1] == 0 then return false, nil end -- mark was not set
@@ -708,10 +710,10 @@ end
 --- If a timer is already pending for this root it is cancelled and restarted,
 --- so rapid mark changes coalesce into a single disk write per 200 ms.
 --- Each root has its own independent timer so saves for different projects
---- never interfere with each other.
----@param path string|nil  override path (defaults to ctx.persist_path)
----@param root string|nil  project root (defaults to active_root)
-function M.save(path, root)
+--- never interfere with each other. When the timer fires, save_now() writes
+--- ALL in-memory contexts so no other project's data is lost.
+---@param root string|nil  project root used as timer key (defaults to active_root)
+function M.save(root)
   root = root or active_root
   if not root then return end
 
@@ -722,48 +724,42 @@ function M.save(path, root)
 
   save_timers[root] = vim.defer_fn(function()
     save_timers[root] = nil
-    M.save_now(path, root)
+    M.save_now()
   end, 200)
 end
 
---- Flush all loaded contexts that have a persist_path immediately.
---- Called on VimLeavePre to ensure nothing is lost when Neovim exits while
---- a debounce timer is still pending.
+--- Flush all in-memory contexts to disk immediately, bypassing the debounce.
+--- Called on VimLeavePre to ensure nothing is lost on exit.
 function M.save_all_now()
-  for root, ctx in pairs(contexts) do
-    if ctx.persist_path then
-      M.save_now(nil, root)
-    end
-  end
+  M.save_now()
 end
 
---- Write the context for `root` to disk immediately (no debounce).
+--- Write every in-memory project context to the shared sigils.json immediately.
+--- The file format is keyed by project root so each project's data is isolated:
+---   { ["/path/to/root"] = { version, sigils, local_annotations, project_files } }
 --- Creates the parent directory if it doesn't exist.
----@param path string|nil  override path; defaults to ctx.persist_path
----@param root string|nil  defaults to active_root
-function M.save_now(path, root)
-  local ctx = get_context(root)
-  if not ctx then return end
+function M.save_now()
+  if not persist_path then return end
 
-  path = path or ctx.persist_path
-  if not path then return end
-
-  local dir = vim.fn.fnamemodify(path, ':h')
+  local dir = vim.fn.fnamemodify(persist_path, ':h')
   if vim.fn.isdirectory(dir) == 0 then
     vim.fn.mkdir(dir, 'p')
   end
 
-  local payload = {
-    version           = 4,
-    sigils            = ctx.sigils,
-    local_annotations = ctx.local_annotations,
-    project_files     = ctx.project_files,
-  }
+  local payload = {}
+  for root, ctx in pairs(contexts) do
+    payload[root] = {
+      version           = 4,
+      sigils            = ctx.sigils,
+      local_annotations = ctx.local_annotations,
+      project_files     = ctx.project_files,
+    }
+  end
 
   local ok, json = pcall(vim.json.encode, payload)
   if not ok then return end
 
-  local f = io.open(path, 'w')
+  local f = io.open(persist_path, 'w')
   if f then
     f:write(json)
     f:close()
@@ -774,32 +770,37 @@ end
 -- Persistence — load
 -- ============================================================
 
---- Read and deserialise the JSON file for the active context.
---- Handles three historical schema versions:
----   v1 (legacy): top-level keys are sigil characters
+--- Read the shared sigils.json and populate the active root's context.
+---
+--- File format (top-level keys are project roots):
+---   { ["/path/to/root"] = { version, sigils, local_annotations, project_files } }
+---
+--- Per-project schema versions handled:
+---   v1 (legacy): project entry's top-level keys are sigil characters
 ---   v2/v3:       { version, sigils, local_annotations, project_files (string[]) }
 ---   v4 (current):{ version, sigils, local_annotations, project_files (object[]) }
 ---
 --- All file path identities are re-normalised through normalize_stored_identity
 --- on load so that relative paths from a moved project are corrected.
 --- Malformed entries are silently dropped rather than erroring.
----@param path string|nil  override path; defaults to ctx.persist_path
-function M.load(path)
+function M.load()
   local ctx = get_context()
   if not ctx then return end
+  if not persist_path then return end
 
-  path = path or ctx.persist_path
-  if not path then return end
-
-  local f = io.open(path, 'r')
+  local f = io.open(persist_path, 'r')
   if not f then return end
-  local content = f:read('*a')
+  local raw = f:read('*a')
   f:close()
 
-  if not content or content == '' then return end
+  if not raw or raw == '' then return end
 
-  local ok, data = pcall(vim.json.decode, content)
+  local ok, data = pcall(vim.json.decode, raw)
   if not ok or type(data) ~= 'table' then return end
+
+  -- Top-level keys are project roots. Extract this project's entry.
+  local root_data = data[active_root]
+  if not root_data or type(root_data) ~= 'table' then return end
 
   ctx.sigils            = {}
   ctx.local_annotations = {}
@@ -819,28 +820,28 @@ function M.load(path)
     ctx.sigils[key] = value
   end
 
-  if type(data.sigils) == 'table' then
+  if type(root_data.sigils) == 'table' then
     -- v2+ schema.
-    for key, value in pairs(data.sigils) do
+    for key, value in pairs(root_data.sigils) do
       insert_sigil(key, value)
     end
   else
-    -- v1 legacy: the top-level table IS the sigils map.
-    for key, value in pairs(data) do
+    -- v1 legacy: the project entry itself IS the sigils map.
+    for key, value in pairs(root_data) do
       insert_sigil(key, value)
     end
   end
 
-  if type(data.local_annotations) == 'table' then
-    for key, value in pairs(data.local_annotations) do
+  if type(root_data.local_annotations) == 'table' then
+    for key, value in pairs(root_data.local_annotations) do
       if type(key) == 'string' and type(value) == 'string' then
         ctx.local_annotations[key] = value
       end
     end
   end
 
-  if type(data.project_files) == 'table' then
-    for _, value in ipairs(data.project_files) do
+  if type(root_data.project_files) == 'table' then
+    for _, value in ipairs(root_data.project_files) do
       if type(value) == 'string' then
         -- v3 legacy: project_files was a plain string array.
         local id = normalize_stored_identity(value)

@@ -348,9 +348,7 @@ test('setup defaults persist path to stdpath(state)/sigils/<encoded-root>.json',
 
   local root = state.get_project_root()
   assert(root ~= nil, 'project root should be detected')
-  local state_dir = vim.fn.stdpath('state') .. '/sigils'
-  local encoded   = root:gsub('/', '%%')
-  local expected  = state_dir .. '/' .. encoded .. '.json'
+  local expected = vim.fn.stdpath('state') .. '/sigils.json'
   local got = captured
   assert(got == expected, 'persist path mismatch: expected ' .. expected .. ', got ' .. tostring(got))
 end)
@@ -371,33 +369,26 @@ test('switches project context on BufEnter without leaking entries', function()
   local f1 = io.open(file1, 'w'); f1:write('one\n'); f1:close()
   local f2 = io.open(file2, 'w'); f2:write('two\n'); f2:close()
 
-  local state_dir = vim.fn.stdpath('state') .. '/sigils'
-  local path1 = state_dir .. '/' .. root1:gsub('/', '%%') .. '.json'
-  local path2 = state_dir .. '/' .. root2:gsub('/', '%%') .. '.json'
+  -- Both roots share a single temp file.
+  local single_path = vim.fn.tempname() .. '.json'
+  local raw = vim.json.encode({
+    [root1] = { version = 4, sigils = {}, local_annotations = {},
+                project_files = {{ id = 'repo1.lua', file = 'repo1.lua', line = 1 }} },
+    [root2] = { version = 4, sigils = {}, local_annotations = {},
+                project_files = {{ id = 'repo2.lua', file = 'repo2.lua', line = 1 }} },
+  })
+  local sf = io.open(single_path, 'w'); sf:write(raw); sf:close()
 
-  -- Seed root1 context + persist
+  -- Load root1 from the single file.
   state.reset()
   state.set_project_root(root1)
-  state.set_path(path1)
-  state.toggle_project_file(file1)
-  state.save_now()
-
-  -- Seed root2 context + persist
-  state.reset()
-  state.set_project_root(root2)
-  state.set_path(path2)
-  state.toggle_project_file(file2)
-  state.save_now()
-
-  -- Start in root1
-  state.reset()
-  state.set_project_root(root1)
-  state.set_path(path1)
+  state.set_path(single_path)
   state.load()
   assert(state.is_project_file(file1), 'root1 should contain file1 before switch')
   assert(not state.is_project_file(file2), 'root1 should not contain file2 before switch')
 
-  -- Enter buffer from root2 and let BufEnter switch context
+  -- Enter buffer from root2 — BufEnter fires switch_project_context, which
+  -- saves root1's context then loads root2's data from the same single_path.
   vim.cmd('edit ' .. vim.fn.fnameescape(file2))
   vim.wait(50)
 
@@ -409,6 +400,7 @@ test('switches project context on BufEnter without leaking entries', function()
   vim.api.nvim_buf_delete(vim.api.nvim_get_current_buf(), { force = true })
   vim.fn.delete(root1, 'rf')
   vim.fn.delete(root2, 'rf')
+  vim.fn.delete(single_path, 'rf')
 end)
 
 test('setup rehydrates loaded buffers that existed before setup', function()
@@ -423,17 +415,21 @@ test('setup rehydrates loaded buffers that existed before setup', function()
   vim.cmd('edit ' .. vim.fn.fnameescape(file))
   local bufnr = vim.api.nvim_get_current_buf()
 
-  local state_dir = vim.fn.stdpath('state') .. '/sigils'
-  local persist_path = state_dir .. '/' .. root:gsub('/', '%%') .. '.json'
-  state.reset()
-  state.set_project_root(root)
-  state.set_path(persist_path)
-  state.set_sigil('A', { file = 'preloaded.lua', line = 2, content = 'line 2' })
-  state.save_now()
+  -- Seed sigil data into a temp file; pass it via persist.path so setup() reads it.
+  local persist_file = vim.fn.tempname() .. '.json'
+  local raw = vim.json.encode({
+    [root] = {
+      version = 4,
+      sigils  = { A = { file = 'preloaded.lua', line = 2, content = 'line 2' } },
+      local_annotations = {},
+      project_files     = {},
+    },
+  })
+  local pf = io.open(persist_file, 'w'); pf:write(raw); pf:close()
 
   package.loaded['sigils'] = nil
   local marks = require('sigils')
-  marks.setup({ keymaps = false, notify = false })
+  marks.setup({ keymaps = false, notify = false, persist = { path = persist_file } })
   vim.wait(50)
 
   local pos = vim.fn.getpos("'A")
@@ -442,6 +438,7 @@ test('setup rehydrates loaded buffers that existed before setup', function()
   vim.cmd('delmarks A')
   vim.api.nvim_buf_delete(bufnr, { force = true })
   vim.fn.delete(root, 'rf')
+  vim.fn.delete(persist_file, 'rf')
 end)
 
 print('All init tests passed')

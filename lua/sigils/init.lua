@@ -74,7 +74,7 @@ local defaults = {
     auto_annotate = false,
 
     persist = {
-        path = nil, -- auto: stdpath('state')/sigils/<encoded-root>.json
+        path = nil, -- auto: stdpath('state')/sigils.json
     },
 
     router = {
@@ -189,22 +189,15 @@ local function setup_highlights()
     vim.api.nvim_set_hl(0, 'MarkSignNumHL',     { default = true, link = 'CursorLineNr' })
 end
 
---- Build the absolute persist path for a given project root.
+--- Return the absolute path to the shared sigils.json file.
+--- All projects share this single file; data is keyed by project root inside it.
 --- If the user supplied a custom persist.path it is used (expanded) directly.
---- Otherwise the path is constructed as:
----   stdpath('state')/sigils/<encoded-root>.json
---- where <encoded-root> replaces every '/' with '%' — the same convention
---- Neovim uses for swap files — so the filename is a unique, human-readable
---- representation of the project path.
----@param root string  absolute project root path
 ---@return string
-local function project_persist_path(root)
+local function project_persist_path()
     if config.persist.path then
         return vim.fn.expand(config.persist.path)
     end
-    local state_dir = vim.fn.stdpath('state') .. '/sigils'
-    local encoded   = root:gsub('/', '%%')
-    return state_dir .. '/' .. encoded .. '.json'
+    return vim.fn.stdpath('state') .. '/sigils.json'
 end
 
 -- ============================================================
@@ -275,7 +268,6 @@ local function switch_project_context(bufnr)
 
     state.save()
     state.set_project_root(new_root)
-    state.set_path(project_persist_path(new_root))
     state.load()
     return true
 end
@@ -423,7 +415,7 @@ local function setup_autocmds()
                 end
 
                 for root in pairs(roots_to_save) do
-                    state.save(nil, root)
+                    state.save(root)
                 end
             end)
         end,
@@ -487,7 +479,7 @@ function M.set(char)
         if util.is_upper(char) then
             local bufnr          = vim.api.nvim_get_current_buf()
             local changed, root  = state.update_sigil_from_mark(char, bufnr)
-            if changed and root then state.save(nil, root) end
+            if changed and root then state.save(root) end
         end
     else
         vim.ui.input({ prompt = 'Mark: ' }, function(input)
@@ -497,7 +489,7 @@ function M.set(char)
                 if util.is_upper(input) then
                     local bufnr         = vim.api.nvim_get_current_buf()
                     local changed, root = state.update_sigil_from_mark(input, bufnr)
-                    if changed and root then state.save(nil, root) end
+                    if changed and root then state.save(root) end
                 end
             end
         end)
@@ -643,7 +635,7 @@ function M.annotate(char)
             text = text == '' and nil or text
             state.set_annotation(mark_char, bufnr, text)
             if buf_root then
-                state.save(nil, buf_root)
+                state.save(buf_root)
             else
                 state.save()
             end
@@ -782,7 +774,7 @@ function M.rebake()
             local bufnr         = vim.api.nvim_get_current_buf()
             vim.cmd('normal! m' .. input)
             local changed, root = state.update_sigil_from_mark(input, bufnr)
-            if changed and root then state.save(nil, root) end
+            if changed and root then state.save(root) end
             signs.refresh(bufnr)
             notify('Sigil `' .. input .. '` rebaked')
         end
@@ -842,7 +834,7 @@ function M.setup(opts)
     end
 
     state.set_project_root(root)
-    state.set_path(project_persist_path(root))
+    state.set_path(project_persist_path())
     state.load()
 
     setup_autocmds()
