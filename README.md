@@ -8,8 +8,25 @@ integration.
 
 ## Installation
 
+**vim.pack** (Neovim 0.12+ built-in):
+
 ```lua
--- lazy.nvim
+vim.pack.add({ 'https://github.com/your-username/sigils.nvim' })
+require('sigils').setup({})
+```
+
+To defer loading until the first buffer is read (equivalent to `event = 'BufReadPost'`):
+
+```lua
+vim.api.nvim_create_autocmd('BufReadPost', { once = true, callback = function()
+  vim.pack.add({ 'https://github.com/your-username/sigils.nvim' })
+  require('sigils').setup({})
+end })
+```
+
+**lazy.nvim:**
+
+```lua
 {
   'your-username/sigils.nvim',
   event = 'BufReadPost',
@@ -27,7 +44,7 @@ require('sigils').setup({
   auto_annotate = false,
 
   persist = {
-    path = nil, -- override storage path (default: stdpath('state')/sigils/<encoded-root>.json)
+    path = nil, -- override storage path (default: stdpath('state')/sigils.json)
   },
 
   router = {
@@ -140,19 +157,24 @@ directories until a match is found or the filesystem root is reached.
 
 ## Storage
 
-Each project's state is written to:
+All project state is stored in a single file:
 
 ```
-~/.local/state/nvim/sigils/<encoded-root>.json
+~/.local/state/nvim/sigils.json
 ```
 
-Where `<encoded-root>` is the absolute project root path with `/` replaced by
-`%` — for example `/home/user/myproject` becomes `%home%user%myproject.json`.
-The directory is created automatically on first save.
+The file is a JSON object keyed by project root, so each project's sigils,
+annotations, and file list are isolated from each other:
 
-To override the path globally, set `persist.path` in your config. This is
-rarely needed; the default keeps all state in one centralized location and
-avoids littering project directories.
+```json
+{
+  "/home/user/project-a": { "sigils": { … }, "project_files": [ … ] },
+  "/home/user/project-b": { "sigils": { … }, "project_files": [ … ] }
+}
+```
+
+The file is created automatically on first save. To use a custom path, set
+`persist.path` in your config.
 
 ## API
 
