@@ -584,11 +584,22 @@ function M.delete_line()
     signs.refresh(bufnr)
 end
 
---- Delete all a-z marks in the current buffer (Neovim's delmarks a-z).
---- Does not touch A-Z sigils — those require explicit delete.
+--- Delete all letter marks (a-z and A-Z) in the current buffer.
+--- Sigil entries for any A-Z marks that point to this buffer are also removed
+--- from persisted state and a save is scheduled.
 function M.delete_buf()
-    vim.cmd('delmarks a-z')
     local bufnr = vim.api.nvim_get_current_buf()
+    state.invalidate(bufnr)
+    local marks = state.get_marks(bufnr)
+    for char, _ in pairs(marks) do
+        if util.is_letter(char) then
+            vim.cmd('delmarks ' .. char)
+            if util.is_upper(char) then
+                state.delete_sigil(char)
+            end
+        end
+    end
+    state.save()
     state.invalidate(bufnr)
     signs.refresh(bufnr)
     notify('All buffer marks deleted', vim.log.levels.WARN)
@@ -841,7 +852,7 @@ function M.setup(opts)
     rehydrate_loaded_buffers()
 
     if config.keymaps ~= false then
-        setup_keymaps(config.keymaps)
+        setup_keymaps(type(config.keymaps) == 'table' and config.keymaps or defaults.keymaps)
     end
 end
 
