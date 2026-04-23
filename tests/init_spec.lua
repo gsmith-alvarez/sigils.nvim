@@ -330,7 +330,7 @@ test('set with uppercase char notifies using sigil wording', function()
   vim.api.nvim_buf_delete(bufnr, { force = true })
 end)
 
-test('setup defaults persist path to <git_root>/.nvim/sigils.json', function()
+test('setup defaults persist path to stdpath(state)/sigils/<encoded-root>.json', function()
   package.loaded['sigils'] = nil
   package.loaded['sigils.state'] = nil
   local marks = require('sigils')
@@ -348,9 +348,11 @@ test('setup defaults persist path to <git_root>/.nvim/sigils.json', function()
 
   local root = state.get_project_root()
   assert(root ~= nil, 'project root should be detected')
-  local expected = vim.fn.fnamemodify(root .. '/.nvim/sigils.json', ':p')
-  local got = captured and vim.fn.fnamemodify(captured, ':p') or nil
-  assert(got == expected, 'persist path should default to <git_root>/.nvim/sigils.json')
+  local state_dir = vim.fn.stdpath('state') .. '/sigils'
+  local encoded   = root:gsub('/', '%%')
+  local expected  = state_dir .. '/' .. encoded .. '.json'
+  local got = captured
+  assert(got == expected, 'persist path mismatch: expected ' .. expected .. ', got ' .. tostring(got))
 end)
 
 test('switches project context on BufEnter without leaking entries', function()
@@ -369,24 +371,28 @@ test('switches project context on BufEnter without leaking entries', function()
   local f1 = io.open(file1, 'w'); f1:write('one\n'); f1:close()
   local f2 = io.open(file2, 'w'); f2:write('two\n'); f2:close()
 
+  local state_dir = vim.fn.stdpath('state') .. '/sigils'
+  local path1 = state_dir .. '/' .. root1:gsub('/', '%%') .. '.json'
+  local path2 = state_dir .. '/' .. root2:gsub('/', '%%') .. '.json'
+
   -- Seed root1 context + persist
   state.reset()
   state.set_project_root(root1)
-  state.set_path(root1 .. '/.nvim/sigils.json')
+  state.set_path(path1)
   state.toggle_project_file(file1)
   state.save_now()
 
   -- Seed root2 context + persist
   state.reset()
   state.set_project_root(root2)
-  state.set_path(root2 .. '/.nvim/sigils.json')
+  state.set_path(path2)
   state.toggle_project_file(file2)
   state.save_now()
 
   -- Start in root1
   state.reset()
   state.set_project_root(root1)
-  state.set_path(root1 .. '/.nvim/sigils.json')
+  state.set_path(path1)
   state.load()
   assert(state.is_project_file(file1), 'root1 should contain file1 before switch')
   assert(not state.is_project_file(file2), 'root1 should not contain file2 before switch')
@@ -417,9 +423,11 @@ test('setup rehydrates loaded buffers that existed before setup', function()
   vim.cmd('edit ' .. vim.fn.fnameescape(file))
   local bufnr = vim.api.nvim_get_current_buf()
 
+  local state_dir = vim.fn.stdpath('state') .. '/sigils'
+  local persist_path = state_dir .. '/' .. root:gsub('/', '%%') .. '.json'
   state.reset()
   state.set_project_root(root)
-  state.set_path(root .. '/.nvim/sigils.json')
+  state.set_path(persist_path)
   state.set_sigil('A', { file = 'preloaded.lua', line = 2, content = 'line 2' })
   state.save_now()
 
