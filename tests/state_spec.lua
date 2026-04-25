@@ -773,4 +773,41 @@ test('update_sigil_from_mark sets symbol to nil when aerial unavailable', functi
   vim.fn.delete(test_root, 'rf')
 end)
 
+test('update_sigil_from_mark stores symbol when aerial is available', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  package.loaded['aerial'] = {
+    get_location = function()
+      return {
+        { name = 'module' },
+        { name = 'setup' },
+      }
+    end,
+  }
+
+  local test_root = vim.fn.tempname()
+  vim.fn.mkdir(test_root, 'p')
+  state.set_project_root(test_root)
+
+  local filepath = test_root .. '/symbol.lua'
+  local f = io.open(filepath, 'w')
+  f:write('local M = {}\nfunction M.setup() end\n')
+  f:close()
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(filepath))
+  local bufnr = vim.api.nvim_get_current_buf()
+  vim.api.nvim_win_set_cursor(0, { 2, 0 })
+  vim.cmd('normal! mA')
+
+  state.update_sigil_from_mark('A', bufnr)
+  local g = state.get_sigil('A')
+  assert(g.symbol == 'setup', 'expected symbol "setup", got ' .. tostring(g.symbol))
+
+  package.loaded['aerial'] = nil
+  vim.cmd('delmarks A')
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+  vim.fn.delete(test_root, 'rf')
+end)
+
 print('All state tests passed')

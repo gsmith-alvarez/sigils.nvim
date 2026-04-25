@@ -11,7 +11,7 @@ integration.
 **vim.pack** (Neovim 0.12+ built-in):
 
 ```lua
-vim.pack.add({ 'https://github.com/your-username/sigils.nvim' })
+vim.pack.add({ 'https://github.com/gsmith-alvarez/sigils.nvim' })
 require('sigils').setup({})
 ```
 
@@ -19,7 +19,7 @@ To defer loading until the first buffer is read (equivalent to `event = 'BufRead
 
 ```lua
 vim.api.nvim_create_autocmd('BufReadPost', { once = true, callback = function()
-  vim.pack.add({ 'https://github.com/your-username/sigils.nvim' })
+  vim.pack.add({ 'https://github.com/gsmith-alvarez/sigils.nvim' })
   require('sigils').setup({})
 end })
 ```
@@ -28,7 +28,7 @@ end })
 
 ```lua
 {
-  'your-username/sigils.nvim',
+  'gsmith-alvarez/sigils.nvim',
   event = 'BufReadPost',
   opts = {},
 }
@@ -41,7 +41,6 @@ require('sigils').setup({
   builtin_marks = { '.', '^' },
   cyclic = true,
   notify = true,
-  auto_annotate = false,
 
   persist = {
     path = nil, -- override storage path (default: stdpath('state')/sigils.json)

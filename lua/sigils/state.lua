@@ -425,6 +425,49 @@ function M.get_all_sigils(root)
   return ctx and ctx.sigils or {}
 end
 
+--- Best-effort symbol resolver for the current cursor location.
+--- Gracefully falls back to nil when Aerial is unavailable or returns an
+--- unexpected shape. This keeps sigil updates resilient on minimal setups.
+---@param bufnr integer
+---@param lnum integer
+---@return string|nil
+local function resolve_symbol(bufnr, lnum)
+  local ok, aerial = pcall(require, 'aerial')
+  if not ok or type(aerial) ~= 'table' or type(aerial.get_location) ~= 'function' then
+    return nil
+  end
+
+  local calls = {
+    function() return aerial.get_location() end,
+    function() return aerial.get_location(bufnr) end,
+    function() return aerial.get_location(bufnr, lnum) end,
+  }
+
+  for _, fn in ipairs(calls) do
+    local called, loc = pcall(fn)
+    if called and loc then
+      if type(loc) == 'string' and loc ~= '' then
+        return loc
+      end
+      if type(loc) == 'table' then
+        if type(loc.name) == 'string' and loc.name ~= '' then
+          return loc.name
+        end
+        if vim.islist(loc) then
+          for i = #loc, 1, -1 do
+            local node = loc[i]
+            if type(node) == 'table' and type(node.name) == 'string' and node.name ~= '' then
+              return node.name
+            end
+          end
+        end
+      end
+    end
+  end
+
+  return nil
+end
+
 --- Snapshot a live A-Z mark from Neovim's mark store into the persisted sigil
 --- state. Detects which project root owns the buffer (which may differ from
 --- the active root when editing files from multiple projects simultaneously)
@@ -462,13 +505,15 @@ function M.update_sigil_from_mark(char, bufnr)
     or abs_buf
 
   local content = util.get_line_content(bufnr, pos[1])
-
   local existing = ctx.sigils[char]
+  local symbol = resolve_symbol(bufnr, pos[1]) or (existing and existing.symbol or nil)
+
   -- Skip the write if nothing actually changed (avoids unnecessary disk I/O).
   if existing
     and existing.file == identity
     and existing.line == pos[1]
     and existing.content == content
+    and existing.symbol == symbol
   then
     return false, nil
   end
@@ -477,6 +522,7 @@ function M.update_sigil_from_mark(char, bufnr)
     file    = identity,
     line    = pos[1],
     note    = existing and existing.note or nil, -- preserve the user's note
+    symbol  = symbol,
     content = content,
   }
   return true, root
