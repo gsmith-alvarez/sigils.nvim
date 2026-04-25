@@ -13,7 +13,7 @@ sigils.nvim manages Neovim marks with a split model:
 
 - lowercase `a-z` marks stay native and volatile
 - uppercase `A-Z` marks become project-scoped sigils
-- sigils persist to `<git_root>/.nvim/sigils.json`
+- sigils persist in a single JSON file (default `stdpath('state')/sigils.json`), keyed by project root
 - persistent project file entries are available via `<leader>mf`
 - stale sigils are detected from stored content snapshots
 - the quote router can intercept uppercase jumps and restore sigils on read
@@ -99,8 +99,8 @@ Default mappings from `require('sigils').setup({ keymaps = ... })`:
 - `<leader>ma` annotate mark at cursor
 - `<leader>md` delete marks on line
 - `<leader>mD` delete all marks in buffer
-- `<leader>m]` next mark
-- `<leader>m[` previous mark
+- `]m` next mark
+- `[m` previous mark
 - `<leader>mm` pick all marks
 - `<leader>mM` pick buffer marks
 - `<leader>mP` preview mark

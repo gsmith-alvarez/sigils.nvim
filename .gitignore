@@ -2,3 +2,4 @@
 vendor/plenary.nvim
 doc/tags
 .nvim/
+nvim.log

@@ -295,3 +295,15 @@ the right.
 |------------|--------|
 | Neovim 0.12+ | Required |
 | snacks.nvim | Optional — picker and notifications |
+
+## Repository layout
+
+| Path | Purpose |
+|------|---------|
+| `lua/sigils/` | Plugin source (`require('sigils')`) |
+| `tests/` | Headless tests (`make test`) |
+| `doc/sigils.txt` | Vim `:help sigils` text |
+| `USAGE_EXAMPLES.md` | Extra `project_roots` examples |
+| `minimal_init.lua` | Local scratch config for manual `:source` |
+| `.github/workflows/ci.yml` | stylua check + tests |
+| `.agents/` | Optional Cursor agent notes (not used at runtime) |
