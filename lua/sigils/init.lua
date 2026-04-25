@@ -55,7 +55,6 @@ local buffer_roots = {}
 ---@field builtin_marks      string[]       builtin mark chars to render (e.g. {'.', '^'})
 ---@field cyclic             boolean        wrap at buffer/project edges during next/prev
 ---@field notify             boolean        show notifications on mark operations
----@field auto_annotate      boolean        reserved — not yet implemented
 ---@field persist            { path: string|nil }
 ---@field router             { enabled: boolean }
 ---@field fuzzy_rebake       { enabled: boolean, radius: integer, notify: boolean }
@@ -71,7 +70,6 @@ local defaults = {
     builtin_marks = {},
     cyclic        = true,
     notify        = true,
-    auto_annotate = false,
 
     persist = {
         path = nil, -- auto: stdpath('state')/sigils.json
