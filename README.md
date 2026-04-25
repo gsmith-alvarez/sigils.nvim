@@ -296,11 +296,13 @@ the right.
 | Neovim 0.12+ | Required |
 | snacks.nvim | Optional — picker and notifications |
 
+Run `:checkhealth sigils` for a quick report (Neovim version, optional deps, default persist directory).
+
 ## Repository layout
 
 | Path | Purpose |
 |------|---------|
-| `lua/sigils/` | Plugin source (`require('sigils')`) |
+| `lua/sigils/` | Plugin source (`require('sigils')`; `:checkhealth sigils` uses `health.lua`) |
 | `tests/` | Headless tests (`make test`) |
 | `doc/sigils.txt` | Vim `:help sigils` text |
 | `USAGE_EXAMPLES.md` | Extra `project_roots` examples |
