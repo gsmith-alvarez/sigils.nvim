@@ -16,7 +16,7 @@ require('sigils').setup({
 })
 ```
 
-Now all files inside `~/Obsidian/MyVault/` will share marks and persist them to `~/Obsidian/MyVault/.nvim/sigils.json`.
+Now all files inside `~/Obsidian/MyVault/` share marks for that root. Persistence uses the same single JSON file as the rest of Neovim (default `vim.fn.stdpath('state') .. '/sigils.json'`), with each project root as a top-level key — not a separate file under the vault. See README “Storage”.
 
 ## Scenario 2: Multiple Knowledge Bases
 
@@ -34,7 +34,7 @@ require('sigils').setup({
 })
 ```
 
-Each directory gets its own independent mark storage at `.nvim/sigils.json`.
+Each directory is its own project root; its sigils are stored under that root’s key in the shared `sigils.json` file (same layout as the default state path).
 
 ## Scenario 3: Auto-Detection with Markers
 
@@ -73,7 +73,7 @@ require('sigils').setup({
 - Files under `~/MainVault/` always use `~/MainVault` as root
 - Files with a `.obsidian/` ancestor use that as root
 - Files with `package.json` or `pyproject.toml` use those directories as roots
-- Everything else falls back to current working directory
+- Everything else: see “How Root Detection Works” for fallback behavior
 
 ## Scenario 5: Git + Non-Git Mixed Workflow
 
@@ -97,7 +97,7 @@ require('sigils').setup({
 1. Is the file under `~/Documents/Vault`? → Use that
 2. Is there a `.git/` ancestor? → Use that (git root takes priority after explicit)
 3. Is there a `.obsidian/` or `package.json` ancestor? → Use that
-4. Otherwise, use current working directory
+4. Otherwise: no new root is detected for that buffer (initial `setup()` still seeds the session from `vim.fn.getcwd()` when nothing else matches; afterward, buffers with no match keep the previous active root until you visit a buffer inside a known root)
 
 ## Scenario 6: Custom Project Marker
 
@@ -121,12 +121,12 @@ Now directories containing `.myproject` will be recognized as project roots.
 
 When you open a file, sigils checks in this order:
 
-1. **Explicit roots**: Is the file inside any of the paths you declared? If yes, use the innermost matching root.
+1. **Explicit roots**: Is the file’s path under any entry in `project_roots.explicit`? The **first** matching entry in config order wins (prefix match). If two explicit paths overlap, list the **more specific** path earlier so it is checked first.
 2. **Git root**: Is there a `.git/` directory in a parent directory? If yes, use that.
-3. **Marker-based**: Scanning upward from the file's directory, does any parent contain `.obsidian`, `package.json`, etc.? If yes, use the first match found.
-4. **Fallback**: Use the current working directory (`vim.fn.getcwd()`).
+3. **Marker-based**: Walk upward from the file’s directory toward the filesystem root. At each directory, markers are checked in **`markers` array order**; the first marker that exists (file or directory) at that level makes that directory the root — i.e. the nearest ancestor where some marker matches, with ties broken by marker list order.
+4. **Fallback**: If nothing matches, `setup()` still picks an initial root using `detect_project_root(0)` or `vim.fn.getcwd()`. On later `BufEnter`, a buffer with no match does **not** switch the active root to cwd; the previous root stays active until you enter a buffer inside a detected root.
 
-Persistence always uses `<detected_root>/.nvim/sigils.json`.
+**Persistence:** one JSON file for the whole editor (default `vim.fn.stdpath('state') .. '/sigils.json'`). Each detected root has its own object inside that file; changing buffer roots loads the slice for the new root. Optional `persist.path` only changes the path to that same file (see “Custom Persistence Path”).
 
 ## Switching Between Projects
 
@@ -140,12 +140,12 @@ The plugin automatically switches contexts and persists marks for each project i
 
 ## Custom Persistence Path
 
-If you want sigils stored elsewhere (e.g., in a dotfiles directory):
+The default store is already a **single** file with one JSON object per project root. Set `persist.path` when you want that same keyed-by-root file somewhere else (e.g. synced dotfiles), not to get “one file for all projects” — that is always the model.
 
 ```lua
 require('sigils').setup({
   persist = {
-    path = os.getenv('HOME') .. '/.config/sigils.json',  -- All projects share one file
+    path = os.getenv('HOME') .. '/.config/sigils/sigils.json',
   },
   project_roots = {
     explicit = {
@@ -155,4 +155,4 @@ require('sigils').setup({
 })
 ```
 
-When `persist.path` is set, it takes precedence over the default `<root>/.nvim/sigils.json` location.
+`persist.path` replaces the default `stdpath('state')/sigils.json` location only; the on-disk format is unchanged (top-level keys are absolute project roots).

@@ -95,7 +95,7 @@ require('sigils').setup({
 
   picker = {
     backend       = 'snacks',
-    default_scope = 'all',      -- 'all' | 'buffer'
+    default_scope = 'all',      -- 'all' | 'buffer' | 'project'
     group_by      = 'path',
     sort_by       = 'position',
     show_stale    = true,
