@@ -741,8 +741,8 @@ function M.preview()
         style    = 'minimal',
         border   = 'rounded',
     })
-    vim.keymap.set('n', 'q',     '<cmd>close<CR>', { buffer = float_buf, silent = true })
-    vim.keymap.set('n', '<Esc>', '<cmd>close<CR>', { buffer = float_buf, silent = true })
+    vim.keymap.set('n', 'q',     '<cmd>close<CR>', { buf = float_buf, silent = true })
+    vim.keymap.set('n', '<Esc>', '<cmd>close<CR>', { buf = float_buf, silent = true })
 end
 
 --- Force-refresh signs for the current buffer (useful after external changes).
