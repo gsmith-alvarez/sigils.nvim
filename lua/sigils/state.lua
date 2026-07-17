@@ -101,6 +101,11 @@ local save_timers = {}
 ---@type string|nil
 local persist_path = nil
 
+--- When true, debounced saves write via vim.system instead of blocking io.
+--- VimLeavePre always flushes synchronously regardless of this flag.
+---@type boolean
+local persist_async = false
+
 --- Injected by init.lua so state can detect which project root owns a given
 --- buffer without importing init.lua (which would create a circular require).
 ---@type (fun(bufnr: integer): string|nil)|nil
@@ -286,6 +291,12 @@ end
 ---@param path string  absolute path to sigils.json
 function M.set_path(path)
   persist_path = path
+end
+
+--- Enable or disable asynchronous persistence (vim.system-based writes).
+---@param enabled boolean
+function M.set_async(enabled)
+  persist_async = enabled == true
 end
 
 --- Switch the active project context to `root`, creating it if new.
@@ -601,11 +612,9 @@ end
 function M.get_project_file_identities()
   local ctx = get_context()
   if not ctx then return {} end
-  local out = {}
-  for _, entry in ipairs(ctx.project_files) do
-    table.insert(out, entry.id)
-  end
-  return out
+  return vim.iter(ctx.project_files)
+    :map(function(entry) return entry.id end)
+    :totable()
 end
 
 --- Return absolute paths in insertion order.
@@ -613,11 +622,9 @@ end
 function M.get_project_files()
   local ctx = get_context()
   if not ctx then return {} end
-  local out = {}
-  for _, entry in ipairs(ctx.project_files) do
-    table.insert(out, identity_to_absolute(entry.id))
-  end
-  return out
+  return vim.iter(ctx.project_files)
+    :map(function(entry) return identity_to_absolute(entry.id) end)
+    :totable()
 end
 
 --- Return a deep copy of all ProjectEntry tables in insertion order.
@@ -625,11 +632,9 @@ end
 function M.get_project_entries()
   local ctx = get_context()
   if not ctx then return {} end
-  local out = {}
-  for _, entry in ipairs(ctx.project_files) do
-    table.insert(out, vim.deepcopy(entry))
-  end
-  return out
+  return vim.iter(ctx.project_files)
+    :map(function(entry) return vim.deepcopy(entry) end)
+    :totable()
 end
 
 --- Update a ProjectEntry when the buffer is read from disk (BufReadPost).
@@ -770,7 +775,11 @@ function M.save(root)
 
   save_timers[root] = vim.defer_fn(function()
     save_timers[root] = nil
-    M.save_now()
+    if persist_async then
+      M.save_now_async()
+    else
+      M.save_now()
+    end
   end, 200)
 end
 
@@ -778,6 +787,25 @@ end
 --- Called on VimLeavePre to ensure nothing is lost on exit.
 function M.save_all_now()
   M.save_now()
+end
+
+--- Build the JSON-ready payload of all in-memory contexts.
+---@return table|nil payload, string|nil err
+local function build_payload()
+  local payload = {}
+  for root, ctx in pairs(contexts) do
+    payload[root] = {
+      version           = 4,
+      sigils            = ctx.sigils,
+      local_annotations = ctx.local_annotations,
+      project_files     = ctx.project_files,
+    }
+  end
+  local ok, json = pcall(vim.json.encode, payload)
+  if not ok then
+    return nil, json
+  end
+  return json, nil
 end
 
 --- Write every in-memory project context to the shared sigils.json immediately.
@@ -792,24 +820,37 @@ function M.save_now()
     vim.fn.mkdir(dir, 'p')
   end
 
-  local payload = {}
-  for root, ctx in pairs(contexts) do
-    payload[root] = {
-      version           = 4,
-      sigils            = ctx.sigils,
-      local_annotations = ctx.local_annotations,
-      project_files     = ctx.project_files,
-    }
-  end
-
-  local ok, json = pcall(vim.json.encode, payload)
-  if not ok then return end
+  local json = build_payload()
+  if not json then return end
 
   local f = io.open(persist_path, 'w')
   if f then
     f:write(json)
     f:close()
   end
+end
+
+--- Asynchronous variant of save_now(): serialises in-process (cheap) then
+--- hands the write to `tee` via vim.system so large payloads never block the
+--- main loop. Only used for debounced saves; VimLeavePre stays synchronous.
+function M.save_now_async()
+  if not persist_path then return end
+
+  local dir = vim.fn.fnamemodify(persist_path, ':h')
+  if vim.fn.isdirectory(dir) == 0 then
+    vim.fn.mkdir(dir, 'p')
+  end
+
+  local json = build_payload()
+  if not json then return end
+
+  vim.system({ 'tee', persist_path }, { stdin = json }, function(obj)
+    if obj.code ~= 0 then
+      vim.schedule(function()
+        vim.notify('sigils.nvim: async save failed: ' .. (obj.stderr or ''), vim.log.levels.ERROR)
+      end)
+    end
+  end)
 end
 
 -- ============================================================

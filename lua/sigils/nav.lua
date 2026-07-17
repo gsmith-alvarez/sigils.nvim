@@ -42,12 +42,10 @@ end
 ---@return { line: integer, col: integer }[]
 local function sorted_buffer_marks(bufnr, descending)
   local marks = state.get_marks(bufnr)
-  local sorted = {}
-  for char, data in pairs(marks) do
-    if util.is_letter(char) then
-      table.insert(sorted, { line = data.line, col = data.col })
-    end
-  end
+  local sorted = vim.iter(pairs(marks))
+    :filter(function(char) return util.is_letter(char) end)
+    :map(function(_, data) return { line = data.line, col = data.col } end)
+    :totable()
   table.sort(sorted, function(a, b)
     if descending then return a.line > b.line end
     return a.line < b.line

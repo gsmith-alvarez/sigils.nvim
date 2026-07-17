@@ -27,10 +27,10 @@ end
 function M.check()
     vim.health.start('sigils.nvim')
 
-    if vim.fn.has('nvim-0.12') == 1 then
-        vim.health.ok('Neovim version >= 0.12')
+    if vim.fn.has('nvim-0.13') == 1 then
+        vim.health.ok('Neovim version >= 0.13')
     else
-        vim.health.error('sigils.nvim requires Neovim 0.12 or newer')
+        vim.health.error('sigils.nvim requires Neovim 0.13 or newer')
     end
 
     local has_snacks = pcall(require, 'snacks')
@@ -47,6 +47,21 @@ function M.check()
         vim.health.ok('`gitsigns.nvim` is loaded — `auto_signcolumn` can widen the sign column when enabled')
     else
         vim.health.info('`gitsigns.nvim` not loaded (optional — only affects `auto_signcolumn` heuristics)')
+    end
+
+    -- Report how the plugin was installed (vim.pack.get lists managed plugins).
+    local installed_via_pack = false
+    for _, p in ipairs(vim.pack.get()) do
+        local name = (p.spec and p.spec.name) or ''
+        if name:find('sigils', 1, true) then
+            installed_via_pack = true
+            local rev = p.rev and (' @ ' .. p.rev:sub(1, 8)) or ''
+            vim.health.ok('Installed via vim.pack (`' .. name .. '`' .. rev .. ')')
+            break
+        end
+    end
+    if not installed_via_pack then
+        vim.health.info('Not managed by vim.pack (manual rtp or another plugin manager)')
     end
 
     persist_report()

@@ -71,4 +71,25 @@ test('check() emits optional dependency status lines', function()
   end)
 end)
 
+test('check() reports vim.pack installation status', function()
+  with_stubbed_health(function(calls)
+    package.loaded['sigils.health'] = nil
+    local health = require('sigils.health')
+    health.check()
+
+    local has_pack_status = has_call(calls, 'ok', 'vim.pack') or has_call(calls, 'info', 'vim.pack')
+    assert(has_pack_status, 'expected a vim.pack installation status line')
+  end)
+end)
+
+test('check() requires Neovim 0.13', function()
+  with_stubbed_health(function(calls)
+    package.loaded['sigils.health'] = nil
+    local health = require('sigils.health')
+    health.check()
+
+    assert(has_call(calls, 'ok', '0.13'), 'expected ok line mentioning 0.13')
+  end)
+end)
+
 print('All health tests passed')

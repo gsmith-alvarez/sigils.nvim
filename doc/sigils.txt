@@ -1,4 +1,4 @@
-*sigils.txt*          For Neovim >= 0.12.0         Last change: 2026 April 01
+*sigils.txt*          For Neovim >= 0.13.0         Last change: 2026 July 17
 
 ==============================================================================
 Table of Contents                                        *sigils-table-of-contents*
@@ -21,7 +21,7 @@ sigils.nvim manages Neovim marks with a split model:
 
 OVERVIEW                                                     *sigils-overview*
 
-sigils.nvim is a lightweight mark manager for Neovim 0.12+.
+sigils.nvim is a lightweight mark manager for Neovim 0.13+ (nightly).
 It keeps normal Vim mark behavior for local marks, while giving uppercase marks
 project-level persistence, annotations, and stale detection.
 

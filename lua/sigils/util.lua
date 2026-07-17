@@ -155,8 +155,8 @@ function M.explicit_root(bufnr, explicit_roots)
 end
 
 --- Walk up from the buffer's directory looking for any of the given marker
---- names (files or directories). Stops at the filesystem root or after 20
---- iterations as a safety guard against symlink cycles.
+--- names (files or directories). Uses vim.fs.find (0.13) with upward search,
+--- which handles symlink cycles and deep paths safely.
 ---@param bufnr   integer
 ---@param markers string[]  file/dir names to search for (e.g. '.obsidian')
 ---@return string|nil  the directory containing the first marker found
@@ -172,26 +172,37 @@ function M.marker_root(bufnr, markers)
   buf_path = vim.fn.fnamemodify(buf_path, ':p')
   local dir = vim.fn.fnamemodify(buf_path, ':h')
 
-  -- 20 iterations covers even deeply nested monorepos while bounding worst-
-  -- case filesystem calls on a very deep path with no marker.
-  local iterations = 0
-  while dir ~= '/' and iterations < 20 do
-    for _, marker in ipairs(markers) do
-      local candidate = dir .. '/' .. marker
-      if vim.fn.isdirectory(candidate) == 1 or vim.fn.filereadable(candidate) == 1 then
-        return dir
-      end
-    end
-    dir = vim.fn.fnamemodify(dir, ':h')
-    iterations = iterations + 1
+  local found = vim.fs.find(markers, { upward = true, path = dir, limit = 1 })
+  if found and found[1] then
+    return vim.fs.dirname(found[1])
   end
-
   return nil
 end
 
 -- ============================================================
 -- Path helpers
 -- ============================================================
+
+--- Return the canonical absolute form of `path`.
+--- NOTE: vim.fs.abspath does NOT resolve '.'/'..' segments or strip trailing
+--- slashes the way fnamemodify(path, ':p') does, so identity normalisation in
+--- state.lua deliberately keeps using fnamemodify. This helper is for call
+--- sites that only need "absolute, cwd-resolved" semantics.
+---@param path string
+---@return string
+function M.normalize_path(path)
+  return vim.fs.abspath(path)
+end
+
+--- Return `target` relative to `root`, or nil if target is not under root.
+--- Thin wrapper over vim.fs.relpath (0.13). Argument order follows
+--- vim.fs.relpath(base, target).
+---@param target string  absolute path
+---@param root   string  absolute directory
+---@return string|nil
+function M.relpath(target, root)
+  return vim.fs.relpath(root, target)
+end
 
 --- Strip the root prefix from an absolute path to produce a root-relative
 --- path. If the path does not start with root, it is returned unchanged.

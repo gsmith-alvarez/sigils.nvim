@@ -810,4 +810,32 @@ test('update_sigil_from_mark stores symbol when aerial is available', function()
   vim.fn.delete(test_root, 'rf')
 end)
 
+test('save_now_async writes JSON via vim.system', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  local tmp_dir = vim.fn.tempname()
+  local tmp = tmp_dir .. '/sigils.json'
+  state.set_path(tmp)
+  state.set_project_root('/tmp/sigils_async_test')
+  state.set_sigil('A', { file = 'init.lua', line = 10, note = 'async' })
+
+  state.save_now_async()
+  local ok = vim.wait(2000, function()
+    return vim.fn.filereadable(tmp) == 1
+  end, 50)
+  assert(ok, 'expected async save to create file within timeout')
+
+  local f = io.open(tmp, 'r')
+  assert(f ~= nil, 'expected file to be readable')
+  local data = vim.json.decode(f:read('*a'))
+  f:close()
+  assert(data['/tmp/sigils_async_test'] ~= nil, 'expected root key in payload')
+  assert(data['/tmp/sigils_async_test'].sigils.A.line == 10, 'expected line 10')
+  assert(data['/tmp/sigils_async_test'].sigils.A.note == 'async', 'expected note preserved')
+
+  state.reset()
+  vim.fn.delete(tmp_dir, 'rf')
+end)
+
 print('All state tests passed')

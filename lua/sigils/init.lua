@@ -73,6 +73,7 @@ local defaults = {
 
     persist = {
         path = nil, -- auto: stdpath('state')/sigils.json
+        async = false, -- write sigils.json via vim.system instead of blocking io
     },
 
     router = {
@@ -379,11 +380,12 @@ local function setup_autocmds()
     })
 
     -- MarkSet: fired by Neovim whenever a mark is set (but NOT on delmarks).
+    -- Neovim 0.13 provides structured args.data = { name, line, col }, which
+    -- lets us skip the O(n) getmarklist() scan entirely.
     -- Two-phase response:
     --   1. Synchronous: invalidate cache + refresh signs immediately so the
     --      gutter updates without a perceptible lag.
-    --   2. Deferred: walk the global mark list to find which A-Z marks in this
-    --      buffer changed, update sigil state, and schedule a debounced save.
+    --   2. For A-Z marks: update sigil state and schedule a debounced save.
     --      File I/O is deferred so it never blocks the mark-set keystroke.
     vim.api.nvim_create_autocmd('MarkSet', {
         group    = augroup,
@@ -393,6 +395,24 @@ local function setup_autocmds()
             if vim.api.nvim_buf_is_valid(bufnr) then
                 signs.refresh(bufnr)
             end
+
+            -- Structured data path (0.13+): we know exactly which mark moved.
+            if args.data and args.data.name then
+                local char = args.data.name
+                if util.is_upper(char) then
+                    vim.schedule(function()
+                        if not vim.api.nvim_buf_is_valid(bufnr) then return end
+                        local changed, root = state.update_sigil_from_mark(char, bufnr)
+                        if changed and root then
+                            state.save(root)
+                        end
+                    end)
+                end
+                return
+            end
+
+            -- Fallback: scan the global mark list to find A-Z marks in this
+            -- buffer (kept for older builds without args.data).
             vim.schedule(function()
                 if not vim.api.nvim_buf_is_valid(bufnr) then return end
                 local buf_name = vim.api.nvim_buf_get_name(bufnr)
@@ -733,13 +753,15 @@ function M.preview()
     local float_buf = vim.api.nvim_create_buf(false, true)
     vim.api.nvim_buf_set_lines(float_buf, 0, -1, false, content)
     vim.api.nvim_open_win(float_buf, true, {
-        relative = 'cursor',
-        row      = 1,
-        col      = 0,
-        width    = 60,
-        height   = #content,
-        style    = 'minimal',
-        border   = 'rounded',
+        relative   = 'cursor',
+        row        = 1,
+        col        = 0,
+        width      = 60,
+        height     = #content,
+        style      = 'minimal',
+        border     = 'rounded',
+        footer     = ' mark ' .. mark_char .. (annotation and ' · annotated' or '') .. ' ',
+        footer_pos = 'center',
     })
     vim.keymap.set('n', 'q',     '<cmd>close<CR>', { buf = float_buf, silent = true })
     vim.keymap.set('n', '<Esc>', '<cmd>close<CR>', { buf = float_buf, silent = true })
@@ -844,6 +866,7 @@ function M.setup(opts)
 
     state.set_project_root(root)
     state.set_path(project_persist_path())
+    state.set_async(config.persist and config.persist.async == true)
     state.load()
 
     setup_autocmds()

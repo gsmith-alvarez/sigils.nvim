@@ -441,4 +441,39 @@ test('setup rehydrates loaded buffers that existed before setup', function()
   vim.fn.delete(persist_file, 'rf')
 end)
 
+test('preview float shows footer with mark char', function()
+  local marks = require('sigils')
+  marks.setup({ keymaps = false, notify = false })
+
+  local bufnr = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_set_current_buf(bufnr)
+  vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { 'line 1', 'line 2', 'line 3' })
+  vim.cmd('delmarks a-z')
+  vim.api.nvim_win_set_cursor(0, { 2, 0 })
+  vim.cmd('normal! ma')
+
+  local wins_before = #vim.api.nvim_list_wins()
+  marks.preview()
+  local wins_after = vim.api.nvim_list_wins()
+  assert(#wins_after == wins_before + 1, 'expected one new floating window')
+
+  local cfg = nil
+  for _, win in ipairs(wins_after) do
+    local ok, c = pcall(vim.api.nvim_win_get_config, win)
+    if ok and c.relative ~= '' then
+      cfg = c
+      break
+    end
+  end
+  assert(cfg ~= nil, 'expected to find the float config')
+  assert(cfg.footer ~= nil, 'expected footer in float config')
+  -- footer may be a string or a list of chunks depending on build
+  local footer_text = type(cfg.footer) == 'string' and cfg.footer or vim.inspect(cfg.footer)
+  assert(footer_text:find('a', 1, true) ~= nil, 'expected footer to mention mark a, got ' .. footer_text)
+
+  vim.cmd('close')
+  vim.cmd('delmarks a')
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+end)
+
 print('All init tests passed')

@@ -251,4 +251,54 @@ test('project-root isolation across persisted sigils with same relative path', f
   vim.fn.delete(root2, 'rf')
 end)
 
+test('MarkSet autocmd uses structured args.data path', function()
+  local test_root = vim.fn.tempname()
+  vim.fn.mkdir(test_root, 'p')
+  local persist_file = test_root .. '/.nvim/sigils.json'
+
+  package.loaded['sigils'] = nil
+  package.loaded['sigils.state'] = nil
+  package.loaded['sigils.signs'] = nil
+  package.loaded['sigils.nav'] = nil
+  package.loaded['sigils.picker'] = nil
+  package.loaded['sigils.util'] = nil
+
+  local marks = require('sigils')
+  marks.setup({
+    keymaps = false,
+    notify = false,
+    persist = { path = persist_file },
+  })
+
+  local state = require('sigils.state')
+  state.set_project_root(test_root)
+
+  local filepath = test_root .. '/target.lua'
+  local f = io.open(filepath, 'w')
+  f:write('first\nsecond\nthird\n')
+  f:close()
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(filepath))
+  local bufnr = vim.api.nvim_get_current_buf()
+  vim.api.nvim_win_set_cursor(0, { 2, 0 })
+  vim.cmd('normal! mA')
+
+  -- Simulate the 0.13 MarkSet event carrying structured data.
+  vim.api.nvim_exec_autocmds('MarkSet', {
+    buffer = bufnr,
+    data = { name = 'A', line = 2, col = 0 },
+  })
+  -- Let the scheduled save/update run.
+  vim.wait(100, function() return false end)
+
+  local sigil = state.get_sigil('A')
+  assert(sigil ~= nil, 'expected sigil A to be stored via structured path')
+  assert(sigil.line == 2, 'expected line 2, got ' .. tostring(sigil.line))
+  assert(sigil.file == 'target.lua', 'expected relative file target.lua, got ' .. tostring(sigil.file))
+
+  vim.cmd('delmarks A')
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+  vim.fn.delete(test_root, 'rf')
+end)
+
 print('All integration tests passed')

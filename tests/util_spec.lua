@@ -112,6 +112,66 @@ test('relative_path handles trailing slash', function()
   assert(rel == 'lua/foo.lua', 'expected lua/foo.lua, got ' .. tostring(rel))
 end)
 
+test('normalize_path returns absolute path for relative input', function()
+  local util = require('sigils.util')
+  local abs = util.normalize_path('some_file.txt')
+  assert(abs:sub(1, 1) == '/', 'expected absolute path, got ' .. tostring(abs))
+  assert(abs:match('some_file%.txt$'), 'expected path to end with some_file.txt, got ' .. tostring(abs))
+end)
+
+test('relpath returns relative path inside root', function()
+  local util = require('sigils.util')
+  local rel = util.relpath('/home/user/project/lua/foo.lua', '/home/user/project')
+  assert(rel == 'lua/foo.lua', 'expected lua/foo.lua, got ' .. tostring(rel))
+end)
+
+test('relpath returns nil for path outside root', function()
+  local util = require('sigils.util')
+  local rel = util.relpath('/other/place/foo.lua', '/home/user/project')
+  assert(rel == nil, 'expected nil, got ' .. tostring(rel))
+end)
+
+test('marker_root finds marker directory upward', function()
+  local util = require('sigils.util')
+  local root = vim.fn.tempname()
+  vim.fn.mkdir(root .. '/sub/deep', 'p')
+  vim.fn.mkdir(root .. '/.obsidian', 'p')
+
+  local filepath = root .. '/sub/deep/note.txt'
+  local f = io.open(filepath, 'w')
+  f:write('hello\n')
+  f:close()
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(filepath))
+  local bufnr = vim.api.nvim_get_current_buf()
+
+  local found = util.marker_root(bufnr, { '.obsidian' })
+  assert(found == root, 'expected root ' .. root .. ', got ' .. tostring(found))
+
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+  vim.fn.delete(root, 'rf')
+end)
+
+test('marker_root returns nil when no marker exists', function()
+  local util = require('sigils.util')
+  local root = vim.fn.tempname()
+  vim.fn.mkdir(root, 'p')
+
+  local filepath = root .. '/plain.txt'
+  local f = io.open(filepath, 'w')
+  f:write('hello\n')
+  f:close()
+
+  vim.cmd('edit ' .. vim.fn.fnameescape(filepath))
+  local bufnr = vim.api.nvim_get_current_buf()
+
+  local found = util.marker_root(bufnr, { '.definitely-not-here-sigils' })
+  assert(found == nil, 'expected nil, got ' .. tostring(found))
+
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+  vim.fn.delete(root, 'rf')
+end)
+
 test('get_line_content returns line text', function()
   local util = require('sigils.util')
   local bufnr = vim.api.nvim_create_buf(true, false)

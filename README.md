@@ -1,6 +1,6 @@
 # sigils.nvim
 
-Personal marks plugin for Neovim 0.12+. Lowercase `a-z` marks stay native and
+Personal marks plugin for Neovim 0.13+ (nightly). Lowercase `a-z` marks stay native and
 volatile, while uppercase `A-Z` marks become project-scoped "sigils" that
 persist across sessions. The plugin adds sign rendering, stale detection, smart
 mark routing, annotations, fuzzy rebake, and optional snacks.nvim picker
@@ -44,6 +44,7 @@ require('sigils').setup({
 
   persist = {
     path = nil, -- override storage path (default: stdpath('state')/sigils.json)
+    async = false, -- write sigils.json via vim.system (non-blocking) on 0.13+
   },
 
   router = {
@@ -292,7 +293,7 @@ the right.
 
 | Dependency | Status |
 |------------|--------|
-| Neovim 0.12+ | Required |
+| Neovim 0.13+ (nightly) | Required |
 | snacks.nvim | Optional — picker and notifications |
 
 Run `:checkhealth sigils` for a quick report (Neovim version, optional deps, default persist directory).
