@@ -810,9 +810,16 @@ test('update_sigil_from_mark stores symbol when aerial is available', function()
   vim.fn.delete(test_root, 'rf')
 end)
 
-test('save_now_async writes JSON via vim.system', function()
+test('save_now_async writes JSON via libuv (no tee process)', function()
   local state = require('sigils.state')
   state.reset()
+
+  -- Capture error notifications so we can assert the async write did not fail.
+  local errors = {}
+  local orig_notify = vim.notify
+  vim.notify = function(msg, level)
+    if level == vim.log.levels.ERROR then errors[#errors + 1] = msg end
+  end
 
   local tmp_dir = vim.fn.tempname()
   local tmp = tmp_dir .. '/sigils.json'
@@ -821,10 +828,12 @@ test('save_now_async writes JSON via vim.system', function()
   state.set_sigil('A', { file = 'init.lua', line = 10, note = 'async' })
 
   state.save_now_async()
+  -- fs_open truncates the file immediately; wait until libuv fs_write has
+  -- landed non-empty content rather than merely file existence.
   local ok = vim.wait(2000, function()
-    return vim.fn.filereadable(tmp) == 1
+    return vim.fn.getfsize(tmp) > 0
   end, 50)
-  assert(ok, 'expected async save to create file within timeout')
+  assert(ok, 'expected async save to write file within timeout')
 
   local f = io.open(tmp, 'r')
   assert(f ~= nil, 'expected file to be readable')
@@ -833,6 +842,34 @@ test('save_now_async writes JSON via vim.system', function()
   assert(data['/tmp/sigils_async_test'] ~= nil, 'expected root key in payload')
   assert(data['/tmp/sigils_async_test'].sigils.A.line == 10, 'expected line 10')
   assert(data['/tmp/sigils_async_test'].sigils.A.note == 'async', 'expected note preserved')
+  assert(#errors == 0, 'unexpected async save error: ' .. table.concat(errors, '; '))
+
+  vim.notify = orig_notify
+  state.reset()
+  vim.fn.delete(tmp_dir, 'rf')
+end)
+
+test('save_now_async falls back to synchronous write when libuv is unavailable', function()
+  local state = require('sigils.state')
+  state.reset()
+
+  local tmp_dir = vim.fn.tempname()
+  local tmp = tmp_dir .. '/sigils.json'
+  state.set_path(tmp)
+  state.set_project_root('/tmp/sigils_async_fallback')
+  state.set_sigil('B', { file = 'init.lua', line = 5, note = 'fallback' })
+
+  local real_uv = vim.uv
+  vim.uv = nil -- simulate an exotic Neovim build without libuv bindings
+  state.save_now_async()
+  vim.uv = real_uv
+
+  assert(vim.fn.filereadable(tmp) == 1, 'expected synchronous fallback to write file')
+  local f = io.open(tmp, 'r')
+  assert(f ~= nil, 'expected file to be readable')
+  local data = vim.json.decode(f:read('*a'))
+  f:close()
+  assert(data['/tmp/sigils_async_fallback'].sigils.B.line == 5, 'expected line 5')
 
   state.reset()
   vim.fn.delete(tmp_dir, 'rf')

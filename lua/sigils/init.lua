@@ -14,11 +14,11 @@
 ---   state →  util
 ---   util  →  (none)
 
-local state  = require('sigils.state')
-local signs  = require('sigils.signs')
-local nav    = require('sigils.nav')
+local state = require('sigils.state')
+local signs = require('sigils.signs')
+local nav = require('sigils.nav')
 local picker = require('sigils.picker')
-local util   = require('sigils.util')
+local util = require('sigils.util')
 
 local M = {}
 
@@ -67,13 +67,13 @@ local buffer_roots = {}
 ---@field picker             table
 
 local defaults = {
-    builtin_marks = {},
-    cyclic        = true,
-    notify        = true,
+    builtin_marks = { '.', '^' },
+    cyclic = true,
+    notify = true,
 
     persist = {
         path = nil, -- auto: stdpath('state')/sigils.json
-        async = false, -- write sigils.json via vim.system instead of blocking io
+        async = true, -- non-blocking libuv write (default on; see state.save_now_async)
     },
 
     router = {
@@ -81,15 +81,15 @@ local defaults = {
     },
 
     fuzzy_rebake = {
-        enabled = true,  -- try to auto-heal drifted sigils on jump
-        radius  = 50,    -- lines to search in each direction
-        notify  = true,  -- inform the user when healing succeeds
+        enabled = true, -- try to auto-heal drifted sigils on jump
+        radius = 50, -- lines to search in each direction
+        notify = true, -- inform the user when healing succeeds
     },
 
     signs = {
         enabled = true,
-        lower   = { text = '', hl = 'MarkSignHL',         priority = 12 },
-        upper   = { text = '', hl = 'MarkSignUpperHL',    priority = 14 },
+        lower = { text = '', hl = 'MarkSignHL', priority = 12 },
+        upper = { text = '', hl = 'MarkSignUpperHL', priority = 14 },
         builtin = { text = '.', hl = 'MarkSignBuiltinHL', priority = 11 },
     },
 
@@ -98,41 +98,41 @@ local defaults = {
     auto_signcolumn = true,
 
     excluded_filetypes = {},
-    excluded_buftypes  = {},
+    excluded_buftypes = {},
 
     keymaps = {
-        set_next     = { '<leader>ms', 'Set next available mark' },
-        toggle_file  = { '<leader>mf', 'Toggle current file in project list' },
-        toggle       = { '<leader>mt', 'Toggle mark at cursor' },
-        annotate     = { '<leader>ma', 'Annotate mark at cursor' },
-        delete_line  = { '<leader>md', 'Delete marks on line' },
-        delete_buf   = { '<leader>mD', 'Delete all marks in buffer' },
-        next         = { ']m',         'Next mark' },
-        prev         = { '[m',         'Previous mark' },
-        pick_all     = { '<leader>mm', 'Pick all marks' },
-        pick_buf     = { '<leader>mM', 'Pick buffer marks' },
-        preview      = { '<leader>mP', 'Preview mark' },
+        set_next = { '<leader>ms', 'Set next available mark' },
+        toggle_file = { '<leader>mf', 'Toggle current file in project list' },
+        toggle = { '<leader>mt', 'Toggle mark at cursor' },
+        annotate = { '<leader>ma', 'Annotate mark at cursor' },
+        delete_line = { '<leader>md', 'Delete marks on line' },
+        delete_buf = { '<leader>mD', 'Delete all marks in buffer' },
+        next = { ']m', 'Next mark' },
+        prev = { '[m', 'Previous mark' },
+        pick_all = { '<leader>mm', 'Pick all marks' },
+        pick_buf = { '<leader>mM', 'Pick buffer marks' },
+        preview = { '<leader>mP', 'Preview mark' },
         toggle_signs = { '<leader>mS', 'Toggle sign column display' },
-        rebake       = { '<leader>mr', 'Rebake stale sigil at cursor' },
+        rebake = { '<leader>mr', 'Rebake stale sigil at cursor' },
     },
 
     project_roots = {
         explicit = {}, -- absolute paths always treated as project roots
-        markers  = {}, -- file/dir names that trigger root detection (e.g. '.obsidian')
+        markers = {}, -- file/dir names that trigger root detection (e.g. '.obsidian')
     },
 
     picker = {
-        backend          = 'snacks',
-        default_scope    = 'all',   -- 'buffer' | 'project' | 'all'
-        group_by         = 'path',  -- 'path' | 'file' | 'none'
-        sort_by          = 'position', -- 'position' | 'alpha' | 'kind'
-        show_stale       = true,
+        backend = 'snacks',
+        default_scope = 'all', -- 'buffer' | 'project' | 'all'
+        group_by = 'path', -- 'path' | 'file' | 'none'
+        sort_by = 'position', -- 'position' | 'alpha' | 'kind'
+        show_stale = true,
         show_annotations = true,
-        max_path_length  = 42,
-        max_text_length  = 48,
+        max_path_length = 42,
+        max_text_length = 48,
         keymaps = {
-            delete   = '<C-x>',
-            rebake   = '<C-r>',
+            delete = '<C-x>',
+            rebake = '<C-r>',
             annotate = '<C-e>',
         },
     },
@@ -147,7 +147,9 @@ local defaults = {
 ---@param msg   string
 ---@param level integer|nil  vim.log.levels constant; defaults to INFO
 local function notify(msg, level)
-    if not config.notify then return end
+    if not config.notify then
+        return
+    end
     level = level or vim.log.levels.INFO
     local has_snacks, Snacks = pcall(require, 'snacks')
     if has_snacks and Snacks.notify then
@@ -174,7 +176,9 @@ local function next_available_mark(bufnr)
     local marks = state.get_marks(bufnr)
     for i = 97, 122 do
         local char = string.char(i)
-        if not marks[char] then return char end
+        if not marks[char] then
+            return char
+        end
     end
     return nil
 end
@@ -182,10 +186,10 @@ end
 --- Register plugin highlight groups with `default = true` so users can
 --- override them in their colorscheme without needing to re-run setup.
 local function setup_highlights()
-    vim.api.nvim_set_hl(0, 'MarkSignHL',        { default = true, link = 'Identifier' })
-    vim.api.nvim_set_hl(0, 'MarkSignUpperHL',   { default = true, link = 'Identifier' })
+    vim.api.nvim_set_hl(0, 'MarkSignHL', { default = true, link = 'Identifier' })
+    vim.api.nvim_set_hl(0, 'MarkSignUpperHL', { default = true, link = 'Identifier' })
     vim.api.nvim_set_hl(0, 'MarkSignBuiltinHL', { default = true, link = 'Comment' })
-    vim.api.nvim_set_hl(0, 'MarkSignNumHL',     { default = true, link = 'CursorLineNr' })
+    vim.api.nvim_set_hl(0, 'MarkSignNumHL', { default = true, link = 'CursorLineNr' })
 end
 
 --- Return the absolute path to the shared sigils.json file.
@@ -222,19 +226,25 @@ local function detect_project_root(bufnr)
 
     local root = util.explicit_root(bufnr, project_roots.explicit)
     if root then
-        if buf_name ~= '' then buffer_roots[buf_name] = root end
+        if buf_name ~= '' then
+            buffer_roots[buf_name] = root
+        end
         return root
     end
 
     root = util.git_root(bufnr)
     if root then
-        if buf_name ~= '' then buffer_roots[buf_name] = root end
+        if buf_name ~= '' then
+            buffer_roots[buf_name] = root
+        end
         return root
     end
 
     root = util.marker_root(bufnr, project_roots.markers)
     if root then
-        if buf_name ~= '' then buffer_roots[buf_name] = root end
+        if buf_name ~= '' then
+            buffer_roots[buf_name] = root
+        end
         return root
     end
 
@@ -256,12 +266,12 @@ end
 ---@return boolean  switched
 local function switch_project_context(bufnr)
     local new_root = detect_project_root(bufnr)
-    if not new_root then return false end
+    if not new_root then
+        return false
+    end
 
     local current_root = state.get_project_root()
-    if current_root
-        and vim.fn.fnamemodify(current_root, ':p') == vim.fn.fnamemodify(new_root, ':p')
-    then
+    if current_root and vim.fn.fnamemodify(current_root, ':p') == vim.fn.fnamemodify(new_root, ':p') then
         return false -- already in the right context
     end
 
@@ -285,23 +295,49 @@ local function setup_keymaps(km)
         vim.keymap.set('n', key[1], fn, { desc = key[2], silent = true })
     end
 
-    if km.set_next     then map(km.set_next,     M.set_next)     end
-    if km.toggle_file  then map(km.toggle_file,  M.toggle_file)  end
-    if km.toggle       then map(km.toggle,       M.toggle)       end
-    if km.annotate     then map(km.annotate,     M.annotate)     end
-    if km.delete_line  then map(km.delete_line,  M.delete_line)  end
-    if km.delete_buf   then map(km.delete_buf,   M.delete_buf)   end
-    if km.next         then map(km.next,         M.next)         end
-    if km.prev         then map(km.prev,         M.prev)         end
-    if km.preview      then map(km.preview,      M.preview)      end
-    if km.toggle_signs then map(km.toggle_signs, M.toggle_signs) end
-    if km.rebake       then map(km.rebake,       M.rebake)       end
+    if km.set_next then
+        map(km.set_next, M.set_next)
+    end
+    if km.toggle_file then
+        map(km.toggle_file, M.toggle_file)
+    end
+    if km.toggle then
+        map(km.toggle, M.toggle)
+    end
+    if km.annotate then
+        map(km.annotate, M.annotate)
+    end
+    if km.delete_line then
+        map(km.delete_line, M.delete_line)
+    end
+    if km.delete_buf then
+        map(km.delete_buf, M.delete_buf)
+    end
+    if km.next then
+        map(km.next, M.next)
+    end
+    if km.prev then
+        map(km.prev, M.prev)
+    end
+    if km.preview then
+        map(km.preview, M.preview)
+    end
+    if km.toggle_signs then
+        map(km.toggle_signs, M.toggle_signs)
+    end
+    if km.rebake then
+        map(km.rebake, M.rebake)
+    end
 
     if km.pick_all then
-        map(km.pick_all, function() M.pick({ scope = 'all' }) end)
+        map(km.pick_all, function()
+            M.pick({ scope = 'all' })
+        end)
     end
     if km.pick_buf then
-        map(km.pick_buf, function() M.pick({ scope = 'buffer' }) end)
+        map(km.pick_buf, function()
+            M.pick({ scope = 'buffer' })
+        end)
     end
 
     if config.router and config.router.enabled then
@@ -331,7 +367,7 @@ local function setup_autocmds()
     -- BufEnter: switch project context when crossing into a different root,
     -- attach sign listeners, and restore sigil marks if the context switched.
     vim.api.nvim_create_autocmd('BufEnter', {
-        group    = augroup,
+        group = augroup,
         callback = function(args)
             local switched = switch_project_context(args.buf)
             signs.attach(args.buf)
@@ -349,10 +385,12 @@ local function setup_autocmds()
     -- marks (they may have been cleared by the read) and rehydrate the project
     -- file entry's content snapshot for staleness tracking.
     vim.api.nvim_create_autocmd('BufReadPost', {
-        group    = augroup,
+        group = augroup,
         callback = function(args)
             vim.schedule(function()
-                if not vim.api.nvim_buf_is_valid(args.buf) then return end
+                if not vim.api.nvim_buf_is_valid(args.buf) then
+                    return
+                end
                 state.restore_sigils(args.buf)
                 local result = state.rehydrate_project_entry(args.buf)
                 if result and result.matched and result.stale then
@@ -369,7 +407,7 @@ local function setup_autocmds()
     -- Invalidate both the per-buffer-name root cache in this module and the
     -- directory-level git root cache in util so the renamed file is re-probed.
     vim.api.nvim_create_autocmd('BufFilePost', {
-        group    = augroup,
+        group = augroup,
         callback = function(args)
             local buf_name = vim.api.nvim_buf_get_name(args.buf)
             if buf_name ~= '' then
@@ -388,7 +426,7 @@ local function setup_autocmds()
     --   2. For A-Z marks: update sigil state and schedule a debounced save.
     --      File I/O is deferred so it never blocks the mark-set keystroke.
     vim.api.nvim_create_autocmd('MarkSet', {
-        group    = augroup,
+        group = augroup,
         callback = function(args)
             local bufnr = args.buf
             state.invalidate(bufnr)
@@ -401,7 +439,9 @@ local function setup_autocmds()
                 local char = args.data.name
                 if util.is_upper(char) then
                     vim.schedule(function()
-                        if not vim.api.nvim_buf_is_valid(bufnr) then return end
+                        if not vim.api.nvim_buf_is_valid(bufnr) then
+                            return
+                        end
                         local changed, root = state.update_sigil_from_mark(char, bufnr)
                         if changed and root then
                             state.save(root)
@@ -414,15 +454,19 @@ local function setup_autocmds()
             -- Fallback: scan the global mark list to find A-Z marks in this
             -- buffer (kept for older builds without args.data).
             vim.schedule(function()
-                if not vim.api.nvim_buf_is_valid(bufnr) then return end
+                if not vim.api.nvim_buf_is_valid(bufnr) then
+                    return
+                end
                 local buf_name = vim.api.nvim_buf_get_name(bufnr)
-                if buf_name == '' then return end
+                if buf_name == '' then
+                    return
+                end
 
                 -- Collect the set of roots that need saving to avoid
                 -- redundant saves when multiple A-Z marks are set at once.
                 local roots_to_save = {}
                 for _, entry in ipairs(vim.fn.getmarklist()) do
-                    local char      = entry.mark:sub(2) -- strip leading "'"
+                    local char = entry.mark:sub(2) -- strip leading "'"
                     local mark_file = vim.fn.fnamemodify(entry.file, ':p')
                     if util.is_upper(char) and mark_file == buf_name then
                         local changed, root = state.update_sigil_from_mark(char, bufnr)
@@ -443,14 +487,14 @@ local function setup_autocmds()
     -- mark and then immediately write all contexts, bypassing the debounce
     -- timer. This handles the case where a debounce timer was still pending.
     vim.api.nvim_create_autocmd('VimLeavePre', {
-        group    = augroup,
+        group = augroup,
         callback = function()
             for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
                 if vim.api.nvim_buf_is_loaded(bufnr) then
                     local buf_name = vim.api.nvim_buf_get_name(bufnr)
                     if buf_name ~= '' then
                         for _, entry in ipairs(vim.fn.getmarklist()) do
-                            local char      = entry.mark:sub(2)
+                            local char = entry.mark:sub(2)
                             local mark_file = vim.fn.fnamemodify(entry.file, ':p')
                             if util.is_upper(char) and mark_file == buf_name then
                                 state.update_sigil_from_mark(char, bufnr)
@@ -495,9 +539,11 @@ function M.set(char)
         vim.cmd('normal! m' .. char)
         notify_set(char)
         if util.is_upper(char) then
-            local bufnr          = vim.api.nvim_get_current_buf()
-            local changed, root  = state.update_sigil_from_mark(char, bufnr)
-            if changed and root then state.save(root) end
+            local bufnr = vim.api.nvim_get_current_buf()
+            local changed, root = state.update_sigil_from_mark(char, bufnr)
+            if changed and root then
+                state.save(root)
+            end
         end
     else
         vim.ui.input({ prompt = 'Mark: ' }, function(input)
@@ -505,9 +551,11 @@ function M.set(char)
                 vim.cmd('normal! m' .. input)
                 notify_set(input)
                 if util.is_upper(input) then
-                    local bufnr         = vim.api.nvim_get_current_buf()
+                    local bufnr = vim.api.nvim_get_current_buf()
                     local changed, root = state.update_sigil_from_mark(input, bufnr)
-                    if changed and root then state.save(root) end
+                    if changed and root then
+                        state.save(root)
+                    end
                 end
             end
         end)
@@ -517,10 +565,10 @@ end
 --- Auto-assign the next available a-z mark at the cursor. Refuses if the
 --- current line already has a mark (one mark per line enforced).
 function M.set_next()
-    local bufnr    = vim.api.nvim_get_current_buf()
+    local bufnr = vim.api.nvim_get_current_buf()
     state.invalidate(bufnr)
     local cur_line = vim.api.nvim_win_get_cursor(0)[1]
-    local marks    = state.get_marks(bufnr)
+    local marks = state.get_marks(bufnr)
 
     for char, data in pairs(marks) do
         if util.is_letter(char) and data.line == cur_line then
@@ -543,9 +591,9 @@ end
 --- if the line is clean, set the next available mark.
 --- Only operates on a-z marks — uppercase sigils are not toggled this way.
 function M.toggle()
-    local bufnr    = vim.api.nvim_get_current_buf()
+    local bufnr = vim.api.nvim_get_current_buf()
     local cur_line = vim.api.nvim_win_get_cursor(0)[1]
-    local marks    = state.get_marks(bufnr)
+    local marks = state.get_marks(bufnr)
 
     local marks_on_line = {}
     for char, data in pairs(marks) do
@@ -570,7 +618,9 @@ end
 --- Delete a specific mark character. For A-Z also removes the sigil entry.
 ---@param char string  a-z or A-Z
 function M.delete(char)
-    if not char or not util.is_letter(char) then return end
+    if not char or not util.is_letter(char) then
+        return
+    end
     local bufnr = vim.api.nvim_get_current_buf()
     vim.cmd('delmarks ' .. char)
     if util.is_upper(char) then
@@ -585,7 +635,7 @@ end
 --- Delete all letter marks on the current line. Removes sigil entries for any
 --- A-Z marks and schedules a save.
 function M.delete_line()
-    local bufnr    = vim.api.nvim_get_current_buf()
+    local bufnr = vim.api.nvim_get_current_buf()
     local cur_line = vim.api.nvim_win_get_cursor(0)[1]
     state.invalidate(bufnr)
     local marks = state.get_marks(bufnr)
@@ -644,9 +694,9 @@ end
 --- ambiguous, falls back to a prompt.
 ---@param char string|nil  explicit mark character, or nil to auto-detect
 function M.annotate(char)
-    local bufnr    = vim.api.nvim_get_current_buf()
+    local bufnr = vim.api.nvim_get_current_buf()
     state.invalidate(bufnr)
-    local marks    = state.get_marks(bufnr)
+    local marks = state.get_marks(bufnr)
     local buf_root = detect_project_root(bufnr)
 
     local function do_annotate(mark_char)
@@ -657,10 +707,12 @@ function M.annotate(char)
         end
         local current = state.get_annotation(mark_char, bufnr)
         vim.ui.input({
-            prompt  = 'Annotation for mark ' .. mark_char .. ': ',
+            prompt = 'Annotation for mark ' .. mark_char .. ': ',
             default = current or '',
         }, function(text)
-            if text == nil then return end -- user cancelled
+            if text == nil then
+                return
+            end -- user cancelled
             text = text == '' and nil or text
             state.set_annotation(mark_char, bufnr, text)
             if buf_root then
@@ -682,7 +734,7 @@ function M.annotate(char)
     end
 
     local cur_line = vim.api.nvim_win_get_cursor(0)[1]
-    local on_line  = {}
+    local on_line = {}
     for mark_char, data in pairs(marks) do
         if util.is_letter(mark_char) and data.line == cur_line then
             table.insert(on_line, mark_char)
@@ -696,7 +748,10 @@ function M.annotate(char)
         -- Prefer uppercase so the persistent note lands on the sigil.
         local preferred = nil
         for _, m in ipairs(on_line) do
-            if util.is_upper(m) then preferred = m; break end
+            if util.is_upper(m) then
+                preferred = m
+                break
+            end
         end
         do_annotate(preferred or on_line[1])
     else
@@ -719,9 +774,9 @@ M.picker = picker
 --- Show a floating preview of the mark on the current line: surrounding
 --- context lines + annotation if present. q / <Esc> close the float.
 function M.preview()
-    local bufnr    = vim.api.nvim_get_current_buf()
+    local bufnr = vim.api.nvim_get_current_buf()
     state.invalidate(bufnr)
-    local marks    = state.get_marks(bufnr)
+    local marks = state.get_marks(bufnr)
     local cur_line = vim.api.nvim_win_get_cursor(0)[1]
 
     local mark_char = nil
@@ -737,8 +792,8 @@ function M.preview()
         return
     end
 
-    local data       = marks[mark_char]
-    local lines      = vim.api.nvim_buf_get_lines(bufnr, math.max(0, data.line - 6), data.line + 5, false)
+    local data = marks[mark_char]
+    local lines = vim.api.nvim_buf_get_lines(bufnr, math.max(0, data.line - 6), data.line + 5, false)
     local annotation = state.get_annotation(mark_char, bufnr)
 
     local content = { 'Mark `' .. mark_char .. '` — line ' .. data.line }
@@ -753,17 +808,17 @@ function M.preview()
     local float_buf = vim.api.nvim_create_buf(false, true)
     vim.api.nvim_buf_set_lines(float_buf, 0, -1, false, content)
     vim.api.nvim_open_win(float_buf, true, {
-        relative   = 'cursor',
-        row        = 1,
-        col        = 0,
-        width      = 60,
-        height     = #content,
-        style      = 'minimal',
-        border     = 'rounded',
-        footer     = ' mark ' .. mark_char .. (annotation and ' · annotated' or '') .. ' ',
+        relative = 'cursor',
+        row = 1,
+        col = 0,
+        width = 60,
+        height = #content,
+        style = 'minimal',
+        border = 'rounded',
+        footer = ' mark ' .. mark_char .. (annotation and ' · annotated' or '') .. ' ',
         footer_pos = 'center',
     })
-    vim.keymap.set('n', 'q',     '<cmd>close<CR>', { buf = float_buf, silent = true })
+    vim.keymap.set('n', 'q', '<cmd>close<CR>', { buf = float_buf, silent = true })
     vim.keymap.set('n', '<Esc>', '<cmd>close<CR>', { buf = float_buf, silent = true })
 end
 
@@ -790,7 +845,7 @@ function M.toggle_file()
     local added = state.toggle_project_file(path, bufnr)
     state.save()
     if added then
-        notify('Added to project list: '   .. vim.fn.fnamemodify(path, ':t'))
+        notify('Added to project list: ' .. vim.fn.fnamemodify(path, ':t'))
     else
         notify('Removed from project list: ' .. vim.fn.fnamemodify(path, ':t'))
     end
@@ -802,10 +857,12 @@ end
 function M.rebake()
     vim.ui.input({ prompt = 'Sigil to rebake: ' }, function(input)
         if input and #input == 1 and util.is_upper(input) then
-            local bufnr         = vim.api.nvim_get_current_buf()
+            local bufnr = vim.api.nvim_get_current_buf()
             vim.cmd('normal! m' .. input)
             local changed, root = state.update_sigil_from_mark(input, bufnr)
-            if changed and root then state.save(root) end
+            if changed and root then
+                state.save(root)
+            end
             signs.refresh(bufnr)
             notify('Sigil `' .. input .. '` rebaked')
         end
@@ -821,7 +878,7 @@ end
 --- the full default experience.
 ---@param opts SigilsConfig|nil
 function M.setup(opts)
-    opts   = opts or {}
+    opts = opts or {}
     config = vim.tbl_deep_extend('force', defaults, opts)
 
     state.reset()
@@ -839,8 +896,8 @@ function M.setup(opts)
     -- Widen signcolumn when a git sign plugin is present so our signs and
     -- theirs don't overlap in the same column slot.
     if config.auto_signcolumn then
-        local has_gitsigns  = pcall(require, 'gitsigns')
-        local has_signify   = vim.fn.exists(':SignifyToggle') == 2
+        local has_gitsigns = package.loaded.gitsigns ~= nil
+        local has_signify = vim.fn.exists(':SignifyToggle') == 2
         local has_gitgutter = vim.fn.exists(':GitGutterToggle') == 2
         if has_gitsigns or has_signify or has_gitgutter then
             vim.opt.signcolumn = 'yes:2'
@@ -856,7 +913,9 @@ function M.setup(opts)
             local buf_name = vim.api.nvim_buf_get_name(bufnr)
             if buf_name ~= '' then
                 root = detect_project_root(bufnr)
-                if root then break end
+                if root then
+                    break
+                end
             end
         end
     end

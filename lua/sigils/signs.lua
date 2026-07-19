@@ -36,7 +36,7 @@ local attached_bufs = {}
 --- exclusion lists. Called once from init.lua during setup().
 ---@param cfg table  full plugin config table
 function M.setup(cfg)
-  config = cfg
+    config = cfg
 end
 
 -- ============================================================
@@ -48,46 +48,52 @@ end
 --- Safe to call redundantly — guards for invalid buffers and disabled signs.
 ---@param bufnr integer
 function M.refresh(bufnr)
-  if not config.signs or not config.signs.enabled then return end
-  if not vim.api.nvim_buf_is_valid(bufnr) then return end
-  if util.is_excluded(bufnr, config) then return end
-
-  -- Wipe all previously placed signs for this buffer in one call.
-  vim.api.nvim_buf_clear_namespace(bufnr, ns, 0, -1)
-
-  local marks = state.get_marks(bufnr)
-
-  -- Build a fast lookup from the user's builtin_marks list so we don't
-  -- iterate it for every mark character inside the loop.
-  local builtin_set = {}
-  for _, b in ipairs(config.builtin_marks or {}) do
-    builtin_set[b] = true
-  end
-
-  for char, data in pairs(marks) do
-    local sign_cfg
-    if util.is_lower(char) then
-      sign_cfg = config.signs.lower
-    elseif util.is_upper(char) then
-      sign_cfg = config.signs.upper
-    elseif util.is_builtin(char) and builtin_set[char] then
-      -- Only render builtins the user explicitly opted into.
-      sign_cfg = config.signs.builtin
+    if not config.signs or not config.signs.enabled then
+        return
+    end
+    if not vim.api.nvim_buf_is_valid(bufnr) then
+        return
+    end
+    if util.is_excluded(bufnr, config) then
+        return
     end
 
-    if sign_cfg and data.line > 0 then
-      local line_count = vim.api.nvim_buf_line_count(bufnr)
-      -- Clamp to last line in case the buffer shrank since the mark was set.
-      local line = math.min(data.line, line_count)
-      -- pcall guards against the rare case where the buffer becomes invalid
-      -- between the valid-check above and the actual API call.
-      pcall(vim.api.nvim_buf_set_extmark, bufnr, ns, line - 1, 0, {
-        sign_text     = char,
-        sign_hl_group = sign_cfg.hl,
-        priority      = sign_cfg.priority,
-      })
+    -- Wipe all previously placed signs for this buffer in one call.
+    vim.api.nvim_buf_clear_namespace(bufnr, ns, 0, -1)
+
+    local marks = state.get_marks(bufnr)
+
+    -- Build a fast lookup from the user's builtin_marks list so we don't
+    -- iterate it for every mark character inside the loop.
+    local builtin_set = {}
+    for _, b in ipairs(config.builtin_marks or {}) do
+        builtin_set[b] = true
     end
-  end
+
+    for char, data in pairs(marks) do
+        local sign_cfg
+        if util.is_lower(char) then
+            sign_cfg = config.signs.lower
+        elseif util.is_upper(char) then
+            sign_cfg = config.signs.upper
+        elseif util.is_builtin(char) and builtin_set[char] then
+            -- Only render builtins the user explicitly opted into.
+            sign_cfg = config.signs.builtin
+        end
+
+        if sign_cfg and data.line > 0 then
+            local line_count = vim.api.nvim_buf_line_count(bufnr)
+            -- Clamp to last line in case the buffer shrank since the mark was set.
+            local line = math.min(data.line, line_count)
+            -- pcall guards against the rare case where the buffer becomes invalid
+            -- between the valid-check above and the actual API call.
+            pcall(vim.api.nvim_buf_set_extmark, bufnr, ns, line - 1, 0, {
+                sign_text = char,
+                sign_hl_group = sign_cfg.hl,
+                priority = sign_cfg.priority,
+            })
+        end
+    end
 end
 
 -- ============================================================
@@ -100,38 +106,44 @@ end
 --- on_detach cleans up state so GC'd buffers don't stay in attached_bufs.
 ---@param bufnr integer
 function M.attach(bufnr)
-  if attached_bufs[bufnr] then return end
-  if not vim.api.nvim_buf_is_valid(bufnr) then return end
-  if util.is_excluded(bufnr, config) then return end
+    if attached_bufs[bufnr] then
+        return
+    end
+    if not vim.api.nvim_buf_is_valid(bufnr) then
+        return
+    end
+    if util.is_excluded(bufnr, config) then
+        return
+    end
 
-  attached_bufs[bufnr] = true
+    attached_bufs[bufnr] = true
 
-  vim.api.nvim_buf_attach(bufnr, false, {
-    on_lines = function(_, buf)
-      -- Mark cache is stale after any edit — invalidate so the next
-      -- get_marks() call rescans from Neovim's mark store.
-      state.invalidate(buf)
-      vim.schedule(function()
-        M.refresh(buf)
-      end)
-    end,
-    on_reload = function(_, buf)
-      -- Buffer was reloaded from disk (e.g. after git checkout or :e!).
-      -- Marks may have shifted, so invalidate and redraw.
-      state.invalidate(buf)
-      vim.schedule(function()
-        M.refresh(buf)
-      end)
-    end,
-    on_detach = function(_, buf)
-      -- Buffer is being unloaded or deleted. Remove from tracking and clear
-      -- the mark cache entry so memory isn't retained for a dead buffer.
-      attached_bufs[buf] = nil
-      state.clear(buf)
-    end,
-  })
+    vim.api.nvim_buf_attach(bufnr, false, {
+        on_lines = function(_, buf)
+            -- Mark cache is stale after any edit — invalidate so the next
+            -- get_marks() call rescans from Neovim's mark store.
+            state.invalidate(buf)
+            vim.schedule(function()
+                M.refresh(buf)
+            end)
+        end,
+        on_reload = function(_, buf)
+            -- Buffer was reloaded from disk (e.g. after git checkout or :e!).
+            -- Marks may have shifted, so invalidate and redraw.
+            state.invalidate(buf)
+            vim.schedule(function()
+                M.refresh(buf)
+            end)
+        end,
+        on_detach = function(_, buf)
+            -- Buffer is being unloaded or deleted. Remove from tracking and clear
+            -- the mark cache entry so memory isn't retained for a dead buffer.
+            attached_bufs[buf] = nil
+            state.clear(buf)
+        end,
+    })
 
-  M.refresh(bufnr)
+    M.refresh(bufnr)
 end
 
 -- ============================================================
@@ -143,21 +155,21 @@ end
 --- When disabling, the namespace is cleared in every attached buffer so signs
 --- disappear instantly rather than waiting for the next edit event.
 function M.toggle()
-  config.signs.enabled = not config.signs.enabled
-  if config.signs.enabled then
-    for bufnr in pairs(attached_bufs) do
-      if vim.api.nvim_buf_is_valid(bufnr) then
-        state.invalidate(bufnr)
-        M.refresh(bufnr)
-      end
+    config.signs.enabled = not config.signs.enabled
+    if config.signs.enabled then
+        for bufnr in pairs(attached_bufs) do
+            if vim.api.nvim_buf_is_valid(bufnr) then
+                state.invalidate(bufnr)
+                M.refresh(bufnr)
+            end
+        end
+    else
+        for bufnr in pairs(attached_bufs) do
+            if vim.api.nvim_buf_is_valid(bufnr) then
+                vim.api.nvim_buf_clear_namespace(bufnr, ns, 0, -1)
+            end
+        end
     end
-  else
-    for bufnr in pairs(attached_bufs) do
-      if vim.api.nvim_buf_is_valid(bufnr) then
-        vim.api.nvim_buf_clear_namespace(bufnr, ns, 0, -1)
-      end
-    end
-  end
 end
 
 return M

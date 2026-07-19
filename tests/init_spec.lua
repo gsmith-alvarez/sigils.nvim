@@ -307,6 +307,28 @@ test('auto_signcolumn can be disabled', function()
   assert(true) -- setup with auto_signcolumn = false should not error
 end)
 
+test('auto_signcolumn does not widen when gitsigns is installed but not loaded', function()
+  local marks = require('sigils')
+  -- gitsigns is "installed" (requirable) yet inactive: package.loaded.gitsigns
+  -- is nil. setup() must NOT widen the column in that case.
+  package.loaded.gitsigns = nil
+  vim.opt.signcolumn = 'no'
+  marks.setup({ keymaps = false, notify = false, auto_signcolumn = true })
+  assert(vim.opt.signcolumn:get() == 'no', 'signcolumn must stay unchanged when gitsigns is not loaded')
+end)
+
+test('auto_signcolumn widens when gitsigns is actually loaded', function()
+  local marks = require('sigils')
+  -- An active gitsigns sets package.loaded.gitsigns on its setup(); that is the
+  -- signal setup() should react to.
+  package.loaded.gitsigns = {}
+  vim.opt.signcolumn = 'no'
+  marks.setup({ keymaps = false, notify = false, auto_signcolumn = true })
+  assert(vim.opt.signcolumn:get() == 'yes:2', 'signcolumn should widen to yes:2 when gitsigns is loaded')
+  package.loaded.gitsigns = nil
+  vim.opt.signcolumn = 'no'
+end)
+
 test('set with uppercase char notifies using sigil wording', function()
   local marks = require('sigils')
   marks.setup({ keymaps = false, notify = true })

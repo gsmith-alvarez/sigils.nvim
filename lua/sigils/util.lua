@@ -16,39 +16,39 @@ local M = {}
 ---@param char string  single character
 ---@return boolean
 function M.is_letter(char)
-  local b = char:byte()
-  return (b >= 65 and b <= 90) or (b >= 97 and b <= 122)
+    local b = char:byte()
+    return (b >= 65 and b <= 90) or (b >= 97 and b <= 122)
 end
 
 ---@param char string  single character
 ---@return boolean
 function M.is_upper(char)
-  local b = char:byte()
-  return b >= 65 and b <= 90
+    local b = char:byte()
+    return b >= 65 and b <= 90
 end
 
 ---@param char string  single character
 ---@return boolean
 function M.is_lower(char)
-  local b = char:byte()
-  return b >= 97 and b <= 122
+    local b = char:byte()
+    return b >= 97 and b <= 122
 end
 
 -- The subset of builtin Neovim marks that the plugin optionally renders signs
 -- for. Only marks listed in config.builtin_marks are actually shown; this set
 -- is just the universe of marks the plugin knows about.
 local builtin_mark_set = {
-  ['.'] = true, -- last change position
-  ['^'] = true, -- last insert position
-  ['<'] = true, -- start of last visual selection
-  ['>'] = true, -- end of last visual selection
-  ["'"] = true, -- position before last jump
+    ['.'] = true, -- last change position
+    ['^'] = true, -- last insert position
+    ['<'] = true, -- start of last visual selection
+    ['>'] = true, -- end of last visual selection
+    ["'"] = true, -- position before last jump
 }
 
 ---@param char string  single character
 ---@return boolean
 function M.is_builtin(char)
-  return builtin_mark_set[char] == true
+    return builtin_mark_set[char] == true
 end
 
 -- ============================================================
@@ -62,15 +62,19 @@ end
 ---@param config { excluded_filetypes: string[], excluded_buftypes: string[] }
 ---@return boolean
 function M.is_excluded(bufnr, config)
-  local ft = vim.bo[bufnr].filetype
-  local bt = vim.bo[bufnr].buftype
-  for _, excluded in ipairs(config.excluded_filetypes) do
-    if ft == excluded then return true end
-  end
-  for _, excluded in ipairs(config.excluded_buftypes) do
-    if bt == excluded then return true end
-  end
-  return false
+    local ft = vim.bo[bufnr].filetype
+    local bt = vim.bo[bufnr].buftype
+    for _, excluded in ipairs(config.excluded_filetypes) do
+        if ft == excluded then
+            return true
+        end
+    end
+    for _, excluded in ipairs(config.excluded_buftypes) do
+        if bt == excluded then
+            return true
+        end
+    end
+    return false
 end
 
 -- ============================================================
@@ -93,21 +97,21 @@ local root_cache = {}
 ---@param bufnr integer
 ---@return string|nil
 function M.git_root(bufnr)
-  local name = vim.api.nvim_buf_get_name(bufnr)
-  if name == '' then
-    -- Unnamed buffer: try from cwd instead.
-    return vim.fs.root(vim.fn.getcwd(), '.git')
-  end
-  local dir = vim.fn.fnamemodify(name, ':p:h')
-  if root_cache[dir] then
-    return root_cache[dir]
-  end
-  local root = vim.fs.root(bufnr, '.git')
-  if root then
-    root_cache[dir] = root
-  end
-  -- nil is intentionally not cached — see module note above.
-  return root
+    local name = vim.api.nvim_buf_get_name(bufnr)
+    if name == '' then
+        -- Unnamed buffer: try from cwd instead.
+        return vim.fs.root(vim.fn.getcwd(), '.git')
+    end
+    local dir = vim.fn.fnamemodify(name, ':p:h')
+    if root_cache[dir] then
+        return root_cache[dir]
+    end
+    local root = vim.fs.root(bufnr, '.git')
+    if root then
+        root_cache[dir] = root
+    end
+    -- nil is intentionally not cached — see module note above.
+    return root
 end
 
 --- Drop a cached git root entry. Called by init.lua's BufFilePost autocmd
@@ -115,11 +119,11 @@ end
 --- Pass nil to wipe the entire cache (used in tests / full state reset).
 ---@param dir string|nil  absolute directory path, or nil to clear all
 function M.clear_root_cache(dir)
-  if dir then
-    root_cache[dir] = nil
-  else
-    root_cache = {}
-  end
+    if dir then
+        root_cache[dir] = nil
+    else
+        root_cache = {}
+    end
 end
 
 --- Return the first explicit root path that contains the buffer's file.
@@ -130,28 +134,28 @@ end
 ---@param explicit_roots string[]  list of absolute paths declared in config
 ---@return string|nil
 function M.explicit_root(bufnr, explicit_roots)
-  if not explicit_roots or #explicit_roots == 0 then
+    if not explicit_roots or #explicit_roots == 0 then
+        return nil
+    end
+
+    local buf_path = vim.api.nvim_buf_get_name(bufnr)
+    if buf_path == '' then
+        buf_path = vim.fn.getcwd()
+    end
+    buf_path = vim.fn.fnamemodify(buf_path, ':p')
+
+    for _, root in ipairs(explicit_roots) do
+        local root_expanded = vim.fn.fnamemodify(root, ':p')
+        -- Ensure trailing slash so /foo doesn't match /foobar.
+        if root_expanded:sub(-1) ~= '/' then
+            root_expanded = root_expanded .. '/'
+        end
+        if buf_path:sub(1, #root_expanded) == root_expanded then
+            return root_expanded:sub(1, -2) -- strip trailing slash
+        end
+    end
+
     return nil
-  end
-
-  local buf_path = vim.api.nvim_buf_get_name(bufnr)
-  if buf_path == '' then
-    buf_path = vim.fn.getcwd()
-  end
-  buf_path = vim.fn.fnamemodify(buf_path, ':p')
-
-  for _, root in ipairs(explicit_roots) do
-    local root_expanded = vim.fn.fnamemodify(root, ':p')
-    -- Ensure trailing slash so /foo doesn't match /foobar.
-    if root_expanded:sub(-1) ~= '/' then
-      root_expanded = root_expanded .. '/'
-    end
-    if buf_path:sub(1, #root_expanded) == root_expanded then
-      return root_expanded:sub(1, -2) -- strip trailing slash
-    end
-  end
-
-  return nil
 end
 
 --- Walk up from the buffer's directory looking for any of the given marker
@@ -161,22 +165,22 @@ end
 ---@param markers string[]  file/dir names to search for (e.g. '.obsidian')
 ---@return string|nil  the directory containing the first marker found
 function M.marker_root(bufnr, markers)
-  if not markers or #markers == 0 then
+    if not markers or #markers == 0 then
+        return nil
+    end
+
+    local buf_path = vim.api.nvim_buf_get_name(bufnr)
+    if buf_path == '' then
+        buf_path = vim.fn.getcwd()
+    end
+    buf_path = vim.fn.fnamemodify(buf_path, ':p')
+    local dir = vim.fn.fnamemodify(buf_path, ':h')
+
+    local found = vim.fs.find(markers, { upward = true, path = dir, limit = 1 })
+    if found and found[1] then
+        return vim.fs.dirname(found[1])
+    end
     return nil
-  end
-
-  local buf_path = vim.api.nvim_buf_get_name(bufnr)
-  if buf_path == '' then
-    buf_path = vim.fn.getcwd()
-  end
-  buf_path = vim.fn.fnamemodify(buf_path, ':p')
-  local dir = vim.fn.fnamemodify(buf_path, ':h')
-
-  local found = vim.fs.find(markers, { upward = true, path = dir, limit = 1 })
-  if found and found[1] then
-    return vim.fs.dirname(found[1])
-  end
-  return nil
 end
 
 -- ============================================================
@@ -191,7 +195,7 @@ end
 ---@param path string
 ---@return string
 function M.normalize_path(path)
-  return vim.fs.abspath(path)
+    return vim.fs.abspath(path)
 end
 
 --- Return `target` relative to `root`, or nil if target is not under root.
@@ -201,7 +205,7 @@ end
 ---@param root   string  absolute directory
 ---@return string|nil
 function M.relpath(target, root)
-  return vim.fs.relpath(root, target)
+    return vim.fs.relpath(root, target)
 end
 
 --- Strip the root prefix from an absolute path to produce a root-relative
@@ -211,14 +215,14 @@ end
 ---@param root     string
 ---@return string
 function M.relative_path(absolute, root)
-  if root:sub(-1) == '/' then
-    root = root:sub(1, -2)
-  end
-  if absolute:sub(1, #root) == root then
-    -- +2 skips the root itself and the separating slash.
-    return absolute:sub(#root + 2)
-  end
-  return absolute
+    if root:sub(-1) == '/' then
+        root = root:sub(1, -2)
+    end
+    if absolute:sub(1, #root) == root then
+        -- +2 skips the root itself and the separating slash.
+        return absolute:sub(#root + 2)
+    end
+    return absolute
 end
 
 -- ============================================================
@@ -231,11 +235,15 @@ end
 ---@param line  integer  1-indexed
 ---@return string|nil
 function M.get_line_content(bufnr, line)
-  if not vim.api.nvim_buf_is_valid(bufnr) then return nil end
-  local count = vim.api.nvim_buf_line_count(bufnr)
-  if line < 1 or line > count then return nil end
-  local lines = vim.api.nvim_buf_get_lines(bufnr, line - 1, line, false)
-  return lines[1]
+    if not vim.api.nvim_buf_is_valid(bufnr) then
+        return nil
+    end
+    local count = vim.api.nvim_buf_line_count(bufnr)
+    if line < 1 or line > count then
+        return nil
+    end
+    local lines = vim.api.nvim_buf_get_lines(bufnr, line - 1, line, false)
+    return lines[1]
 end
 
 --- Fuzzy-find a line whose text exactly matches `content` within `radius`
@@ -251,37 +259,37 @@ end
 ---@param radius     integer  lines to search in each direction
 ---@return integer|nil  1-indexed line number of first match, or nil
 function M.find_line_by_content(bufnr, content, start_line, radius)
-  if not vim.api.nvim_buf_is_valid(bufnr) or not content or content == '' then
+    if not vim.api.nvim_buf_is_valid(bufnr) or not content or content == '' then
+        return nil
+    end
+
+    local line_count = vim.api.nvim_buf_line_count(bufnr)
+    local min_line = math.max(1, start_line - radius)
+    local max_line = math.min(line_count, start_line + radius)
+
+    -- Fetch the whole window in one API call to avoid per-line overhead.
+    local lines = vim.api.nvim_buf_get_lines(bufnr, min_line - 1, max_line, false)
+
+    -- local_start: index into `lines` that corresponds to start_line.
+    local local_start = start_line - min_line + 1
+
+    if lines[local_start] == content then
+        return start_line
+    end
+
+    -- Alternate above/below so the returned line is always the closest match.
+    for i = 1, radius do
+        local up_idx = local_start - i
+        if up_idx >= 1 and lines[up_idx] == content then
+            return min_line + up_idx - 1
+        end
+        local down_idx = local_start + i
+        if down_idx <= #lines and lines[down_idx] == content then
+            return min_line + down_idx - 1
+        end
+    end
+
     return nil
-  end
-
-  local line_count = vim.api.nvim_buf_line_count(bufnr)
-  local min_line = math.max(1, start_line - radius)
-  local max_line = math.min(line_count, start_line + radius)
-
-  -- Fetch the whole window in one API call to avoid per-line overhead.
-  local lines = vim.api.nvim_buf_get_lines(bufnr, min_line - 1, max_line, false)
-
-  -- local_start: index into `lines` that corresponds to start_line.
-  local local_start = start_line - min_line + 1
-
-  if lines[local_start] == content then
-    return start_line
-  end
-
-  -- Alternate above/below so the returned line is always the closest match.
-  for i = 1, radius do
-    local up_idx = local_start - i
-    if up_idx >= 1 and lines[up_idx] == content then
-      return min_line + up_idx - 1
-    end
-    local down_idx = local_start + i
-    if down_idx <= #lines and lines[down_idx] == content then
-      return min_line + down_idx - 1
-    end
-  end
-
-  return nil
 end
 
 return M

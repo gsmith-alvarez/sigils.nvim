@@ -43,7 +43,7 @@ function M.check()
         )
     end
 
-    if pcall(require, 'gitsigns') then
+    if package.loaded.gitsigns then
         vim.health.ok('`gitsigns.nvim` is loaded — `auto_signcolumn` can widen the sign column when enabled')
     else
         vim.health.info('`gitsigns.nvim` not loaded (optional — only affects `auto_signcolumn` heuristics)')
