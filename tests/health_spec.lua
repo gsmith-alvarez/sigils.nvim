@@ -71,6 +71,23 @@ test('check() emits optional dependency status lines', function()
   end)
 end)
 
+test('check reports gitsigns active only after its setup command exists', function()
+  with_stubbed_health(function(calls)
+    assert(vim.fn.exists(':Gitsigns') == 0, 'test requires no pre-existing :Gitsigns command')
+    package.loaded['sigils.health'] = nil
+    local health = require('sigils.health')
+
+    health.check()
+    assert(has_call(calls, 'info', '`gitsigns.nvim` not active'), 'expected inactive gitsigns status before setup')
+
+    vim.api.nvim_create_user_command('Gitsigns', function() end, { force = true })
+    health.check()
+    assert(has_call(calls, 'ok', '`gitsigns.nvim` is active'), 'expected active gitsigns status after setup')
+    vim.api.nvim_del_user_command('Gitsigns')
+
+  end)
+end)
+
 test('check() reports vim.pack installation status', function()
   with_stubbed_health(function(calls)
     package.loaded['sigils.health'] = nil

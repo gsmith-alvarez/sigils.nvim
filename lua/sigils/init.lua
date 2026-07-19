@@ -896,7 +896,7 @@ function M.setup(opts)
     -- Widen signcolumn when a git sign plugin is present so our signs and
     -- theirs don't overlap in the same column slot.
     if config.auto_signcolumn then
-        local has_gitsigns = package.loaded.gitsigns ~= nil
+        local has_gitsigns = vim.fn.exists(':Gitsigns') == 2
         local has_signify = vim.fn.exists(':SignifyToggle') == 2
         local has_gitgutter = vim.fn.exists(':GitGutterToggle') == 2
         if has_gitsigns or has_signify or has_gitgutter then

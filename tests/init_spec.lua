@@ -307,25 +307,52 @@ test('auto_signcolumn can be disabled', function()
   assert(true) -- setup with auto_signcolumn = false should not error
 end)
 
-test('auto_signcolumn does not widen when gitsigns is installed but not loaded', function()
+test('auto_signcolumn does not widen when gitsigns is required but unconfigured', function()
   local marks = require('sigils')
-  -- gitsigns is "installed" (requirable) yet inactive: package.loaded.gitsigns
-  -- is nil. setup() must NOT widen the column in that case.
+  assert(vim.fn.exists(':Gitsigns') == 0, 'test requires no pre-existing :Gitsigns command')
+
+  local previous_loaded = package.loaded.gitsigns
+  local previous_preload = package.preload.gitsigns
   package.loaded.gitsigns = nil
+  package.preload.gitsigns = function()
+    return {
+      setup = function()
+        vim.api.nvim_create_user_command('Gitsigns', function() end, { force = true })
+      end,
+    }
+  end
+
+  require('gitsigns')
   vim.opt.signcolumn = 'no'
   marks.setup({ keymaps = false, notify = false, auto_signcolumn = true })
-  assert(vim.opt.signcolumn:get() == 'no', 'signcolumn must stay unchanged when gitsigns is not loaded')
+  assert(vim.opt.signcolumn:get() == 'no', 'signcolumn must stay unchanged before gitsigns.setup()')
+
+  package.loaded.gitsigns = previous_loaded
+  package.preload.gitsigns = previous_preload
 end)
 
-test('auto_signcolumn widens when gitsigns is actually loaded', function()
+test('auto_signcolumn widens after gitsigns setup creates its command', function()
   local marks = require('sigils')
-  -- An active gitsigns sets package.loaded.gitsigns on its setup(); that is the
-  -- signal setup() should react to.
-  package.loaded.gitsigns = {}
+  local previous_loaded = package.loaded.gitsigns
+  local previous_preload = package.preload.gitsigns
+  package.loaded.gitsigns = nil
+  package.preload.gitsigns = function()
+    return {
+      setup = function()
+        vim.api.nvim_create_user_command('Gitsigns', function() end, { force = true })
+      end,
+    }
+  end
+
+  require('gitsigns').setup()
+  assert(vim.fn.exists(':Gitsigns') == 2, 'gitsigns setup must create :Gitsigns')
   vim.opt.signcolumn = 'no'
   marks.setup({ keymaps = false, notify = false, auto_signcolumn = true })
-  assert(vim.opt.signcolumn:get() == 'yes:2', 'signcolumn should widen to yes:2 when gitsigns is loaded')
-  package.loaded.gitsigns = nil
+  assert(vim.opt.signcolumn:get() == 'yes:2', 'signcolumn should widen after gitsigns.setup()')
+
+  vim.api.nvim_del_user_command('Gitsigns')
+  package.loaded.gitsigns = previous_loaded
+  package.preload.gitsigns = previous_preload
   vim.opt.signcolumn = 'no'
 end)
 
