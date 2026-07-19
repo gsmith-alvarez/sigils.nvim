@@ -227,7 +227,8 @@ end
 ---@param char      string        A-Z mark character
 ---@param jump_type string        "'" (linewise) or "`" (charwise)
 ---@return SigilJumpResult
-function M.smart_jump(char, jump_type)
+function M.smart_jump(char, jump_type, opts)
+    opts = opts or {}
     local sigil = state.get_sigil(char)
     if not sigil then
         return { jumped = false, stale = false, healed = false, line = 0 }
@@ -243,9 +244,13 @@ function M.smart_jump(char, jump_type)
     -- Open the file only if it differs from the current buffer.
     local cur_buf_name = vim.api.nvim_buf_get_name(0)
     if vim.fn.fnamemodify(cur_buf_name, ':p') ~= vim.fn.fnamemodify(abs_path, ':p') then
-        vim.cmd('edit ' .. vim.fn.fnameescape(abs_path))
+        if opts.jumpless then
+            -- keepjumps keeps the destination off the jumplist.
+            vim.cmd('keepjumps edit ' .. vim.fn.fnameescape(abs_path))
+        else
+            vim.cmd('edit ' .. vim.fn.fnameescape(abs_path))
+        end
     end
-
     local bufnr = vim.api.nvim_get_current_buf()
     local line_count = vim.api.nvim_buf_line_count(bufnr)
     local target_line = math.min(sigil.line, line_count)
@@ -283,6 +288,11 @@ function M.smart_jump(char, jump_type)
 
     -- Re-apply cursor in case fuzzy rebake moved the target line.
     vim.api.nvim_win_set_cursor(0, { target_line, target_col })
+    -- Restore the saved window viewport so the jump lands on the same topline
+    -- it had when the sigil was set. Sigil-only by design (see plan).
+    if config.router and config.router.view_restore and sigil.view then
+        pcall(vim.fn.winrestview, { topline = sigil.view })
+    end
 
     return { jumped = true, stale = stale, healed = healed, line = target_line }
 end
@@ -302,7 +312,9 @@ end
 --- Neovim itself and won't work as text-object targets.
 ---@param jump_type string  "'" or "`"
 ---@return string  key sequence for the expr mapping to feed back to Neovim
-function M.router(jump_type)
+function M.router(jump_type, opts)
+    opts = opts or {}
+
     local ok, char = pcall(vim.fn.getcharstr)
     if not ok or char == '\27' then
         return ''
@@ -311,21 +323,49 @@ function M.router(jump_type)
     local count = vim.v.count > 0 and vim.v.count or ''
 
     if util.is_upper(char) then
-        return string.format("<cmd>lua require('sigils.nav').execute_smart_jump(%q, %q)<CR>", char, jump_type)
+        local jopts = opts.jumpless and '{ jumpless = true }' or '{}'
+        return string.format(
+            "<cmd>lua require('sigils.nav').execute_smart_jump(%q, %q, %s)<CR>",
+            char, jump_type, jopts
+        )
+    end
+
+    if opts.jumpless then
+        -- Perform the jump in Lua (keeps it off the jumplist) and return ''
+        -- so the expr map does not re-trigger our own mapping.
+        M.jump_builtin(char, jump_type)
+        return ''
     end
 
     -- Pass everything else (a-z, builtins, 0-9, etc.) straight to Neovim.
     return count .. jump_type .. char
 end
+--- Jump to a builtin / lowercase / numbered mark in the current buffer using
+--- Lua (so the jumplist is not touched) and return whether the jump happened.
+--- Used by the g'/g` router for jumpless navigation. For plain ' / ` the
+--- router falls back to Neovim's native jump instead.
+---@param char      string  mark character (a-z, 0-9, builtins, ...)
+---@param jump_type string  "'" (linewise) or "`" (charwise)
+---@return boolean  true if a jump was performed
+function M.jump_builtin(char, jump_type)
+    local bufnr = vim.api.nvim_get_current_buf()
+    state.invalidate(bufnr)
+    local m = state.get_marks(bufnr)[char]
+    if m and m.line and m.line > 0 then
+        -- Charwise jumps (`) restore column; linewise (') land at col 0.
+        vim.api.nvim_win_set_cursor(0, { m.line, (jump_type == '`' and m.col) or 0 })
+        return true
+    end
+    return false
+end
 
 --- Wrapper called by the <cmd> string emitted from router(). Handles user
 --- notifications for stale / healed sigils and falls back to the native jump
 --- engine for lowercase marks when the state cache doesn't have the mark.
----@param char      string  the mark character (A-Z from router, or a-z fallback)
----@param jump_type string  "'" or "`"
-function M.execute_smart_jump(char, jump_type)
+function M.execute_smart_jump(char, jump_type, opts)
+    opts = opts or {}
     if util.is_upper(char) then
-        local result = M.smart_jump(char, jump_type)
+        local result = M.smart_jump(char, jump_type, opts)
         if result.healed and config.fuzzy_rebake and config.fuzzy_rebake.notify then
             vim.notify(
                 "Sigil '" .. char .. "' was stale — healed to line " .. result.line .. '.',

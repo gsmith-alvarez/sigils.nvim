@@ -76,6 +76,8 @@ local config = {
         rebake = '<C-r>',
         annotate = '<C-e>',
     },
+    include_builtin = false,
+    include_numbered = false,
 }
 
 ---@type table<string, { open: fun(opts: table) }>
@@ -194,7 +196,7 @@ end
 ---@param items table[]
 ---@return { total: integer, local_marks: integer, sigils: integer, stale: integer }
 local function count_items(items)
-    local counts = { total = 0, local_marks = 0, sigils = 0, stale = 0 }
+    local counts = { total = 0, local_marks = 0, sigils = 0, stale = 0, builtin = 0, numbered = 0 }
     for _, item in ipairs(items) do
         counts.total = counts.total + 1
         if is_sigil_item(item) then
@@ -202,6 +204,10 @@ local function count_items(items)
             if item.stale then
                 counts.stale = counts.stale + 1
             end
+        elseif item.kind == 'builtin' then
+            counts.builtin = counts.builtin + 1
+        elseif item.kind == 'numbered' then
+            counts.numbered = counts.numbered + 1
         else
             counts.local_marks = counts.local_marks + 1
         end
@@ -326,15 +332,22 @@ end
 --- than waiting for the debounce timer.
 ---@param item table  PickerItem
 local function delete_item(item)
-    if not item or not util.is_letter(item.mark) then
+    if not item or not item.mark then
         return
     end
-    if util.is_upper(item.mark) then
+    if util.is_numbered(item.mark) then
+        -- Numbered marks 0-9 are shada-backed; delmarks removes them.
+        pcall(vim.cmd, 'delmarks ' .. item.mark)
+    elseif util.is_upper(item.mark) then
         pcall(vim.fn.setpos, "'" .. item.mark, { 0, 0, 0, 0 })
         state.delete_sigil(item.mark, item.project_root)
         state.save_now()
-    else
+    elseif util.is_lower(item.mark) then
         pcall(vim.cmd, 'delmarks ' .. item.mark)
+    else
+        -- Builtin marks ('. '^ [ ] < > ') cannot be deleted via delmarks.
+        vim.notify('Builtin marks cannot be deleted', vim.log.levels.WARN)
+        return
     end
     if item.bufnr then
         state.invalidate(item.bufnr)
@@ -410,6 +423,9 @@ function M.get_items(opts)
     opts = opts or {}
     local scope = opts.scope or config.default_scope
     local incl_local = opts.include_local ~= false
+    -- The explorer scope surfaces every mark kind for the current buffer.
+    local incl_builtin = opts.include_builtin or config.include_builtin or scope == 'explorer'
+    local incl_numbered = opts.include_numbered or config.include_numbered or scope == 'explorer'
     local incl_sigils = opts.include_sigils ~= false
     local items = {}
 
@@ -436,6 +452,9 @@ function M.get_items(opts)
                 table.insert(buffers, bufnr)
             end
         end
+    elseif scope == 'explorer' then
+        -- Explorer lists every mark in one buffer: builtins + numbered + local + sigils.
+        buffers = { opts.bufnr or vim.api.nvim_get_current_buf() }
     end
 
     -- Local marks (a-z): buffer-local, no persistence.
@@ -469,6 +488,52 @@ function M.get_items(opts)
                         stale = false, -- local marks have no content snapshot
                         is_sigil = false,
                         kind = 'local',
+                        loaded = true,
+                        project_root = buf_root,
+                    })
+                elseif (incl_builtin or scope == 'explorer') and util.is_builtin(char) then
+                    -- Builtin marks ('. '^ [ ] < > ') are buffer-local and
+                    -- read-only in the picker (delmarks does not support them).
+                    local line_text = ''
+                    if data.line >= 1 and data.line <= line_count then
+                        local lines = vim.api.nvim_buf_get_lines(bufnr, data.line - 1, data.line, false)
+                        line_text = lines[1] or ''
+                    end
+                    table.insert(items, {
+                        mark = char,
+                        line = data.line,
+                        col = data.col,
+                        file = buf_name,
+                        abs_file = vim.fn.fnamemodify(buf_name, ':p'),
+                        bufnr = bufnr,
+                        text = line_text,
+                        annotation = nil,
+                        stale = false,
+                        is_sigil = false,
+                        kind = 'builtin',
+                        loaded = true,
+                        project_root = buf_root,
+                        read_only = true,
+                    })
+                elseif (incl_numbered or scope == 'explorer') and util.is_numbered(char) then
+                    -- Numbered marks 0-9 are shada-backed and deletable.
+                    local line_text = ''
+                    if data.line >= 1 and data.line <= line_count then
+                        local lines = vim.api.nvim_buf_get_lines(bufnr, data.line - 1, data.line, false)
+                        line_text = lines[1] or ''
+                    end
+                    table.insert(items, {
+                        mark = char,
+                        line = data.line,
+                        col = data.col,
+                        file = buf_name,
+                        abs_file = vim.fn.fnamemodify(buf_name, ':p'),
+                        bufnr = bufnr,
+                        text = line_text,
+                        annotation = nil,
+                        stale = false,
+                        is_sigil = false,
+                        kind = 'numbered',
                         loaded = true,
                         project_root = buf_root,
                     })

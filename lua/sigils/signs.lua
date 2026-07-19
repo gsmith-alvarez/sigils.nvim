@@ -79,6 +79,8 @@ function M.refresh(bufnr)
         elseif util.is_builtin(char) and builtin_set[char] then
             -- Only render builtins the user explicitly opted into.
             sign_cfg = config.signs.builtin
+        elseif util.is_numbered(char) and config.numbered_marks and config.numbered_marks.enabled then
+            sign_cfg = config.signs.numbered
         end
 
         if sign_cfg and data.line > 0 then

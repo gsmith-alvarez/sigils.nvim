@@ -59,6 +59,14 @@ The quote router keeps lowercase `'a`..`'z` jumps local to the current buffer.
 The picker presents a collection-style list grouped by directory and file, with
 left status markers, middle annotation/symbol text, and right line/state info.
 Actions support jump, delete, annotate, and rebake.
+Selection/change marks (`[`, `]`, `<`, `>`) render as signs by
+default via the expanded `builtin_marks`. `restore_selection()`
+(`:SigilsRestoreSelection`, `<leader>mg`) re-selects the last
+visual selection. Numbered `0-9` marks render via `signs.numbered`
+and appear in the picker. The jumpless `g'`/`g\`` maps route
+through the same router without touching the jumplist. `:SigilsMarks`
+opens an explorer listing every mark (local, sigil, builtin, numbered)
+with quick delete; `:SigilsDelmarks` wraps `:delmarks`.
 
 Project root changes are handled explicitly on `BufEnter`: sigils saves old root
 state, switches context, and loads state for the new root so entries do not
@@ -87,6 +95,8 @@ API                                                             *sigils-api*
 - `sigils.refresh()`
 - `sigils.toggle_signs()`
 - `sigils.rebake()`
+- `sigils.restore_selection()`
+- `sigils.marks_explorer(scope?)`
 
 
 KEYMAPS                                                       *sigils-keymaps*
@@ -104,6 +114,8 @@ Default mappings from `require('sigils').setup({ keymaps = ... })`:
 - `<leader>mm` pick all marks
 - `<leader>mM` pick buffer marks
 - `<leader>mP` preview mark
+- `<leader>mg` restore last visual selection
+- `<leader>mx` explore all marks (`:SigilsMarks`)
 - `<leader>mS` toggle sign column display
 - `<leader>mr` rebake stale sigil at cursor
 

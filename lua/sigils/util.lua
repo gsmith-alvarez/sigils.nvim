@@ -40,6 +40,8 @@ end
 local builtin_mark_set = {
     ['.'] = true, -- last change position
     ['^'] = true, -- last insert position
+    ['['] = true, -- start of last change/yank
+    [']'] = true, -- end of last change/yank
     ['<'] = true, -- start of last visual selection
     ['>'] = true, -- end of last visual selection
     ["'"] = true, -- position before last jump
@@ -49,6 +51,12 @@ local builtin_mark_set = {
 ---@return boolean
 function M.is_builtin(char)
     return builtin_mark_set[char] == true
+end
+---@param char string  single character
+---@return boolean
+function M.is_numbered(char)
+    local b = char:byte()
+    return b >= 48 and b <= 57
 end
 
 -- ============================================================

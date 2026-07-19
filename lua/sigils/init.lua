@@ -67,7 +67,7 @@ local buffer_roots = {}
 ---@field picker             table
 
 local defaults = {
-    builtin_marks = { '.', '^' },
+    builtin_marks = { '.', '^', '[', ']', '<', '>' },
     cyclic = true,
     notify = true,
 
@@ -78,6 +78,7 @@ local defaults = {
 
     router = {
         enabled = true,
+        view_restore = true, -- restore saved window topline on sigil jumps
     },
 
     fuzzy_rebake = {
@@ -90,8 +91,10 @@ local defaults = {
         enabled = true,
         lower = { text = '', hl = 'MarkSignHL', priority = 12 },
         upper = { text = '', hl = 'MarkSignUpperHL', priority = 14 },
+        numbered = { text = '', hl = 'MarkSignNumHL', priority = 10 },
         builtin = { text = '.', hl = 'MarkSignBuiltinHL', priority = 11 },
     },
+    numbered_marks = { enabled = true }, -- render shada 0-9 marks
 
     -- When true, sigils detects whether gitsigns/signify/gitgutter is loaded
     -- and widens signcolumn to 'yes:2' to prevent sign overlap.
@@ -111,6 +114,8 @@ local defaults = {
         prev = { '[m', 'Previous mark' },
         pick_all = { '<leader>mm', 'Pick all marks' },
         pick_buf = { '<leader>mM', 'Pick buffer marks' },
+        restore_selection = { '<leader>mg', 'Restore last visual selection' },
+        explorer = { '<leader>mx', 'Explore all marks' },
         preview = { '<leader>mP', 'Preview mark' },
         toggle_signs = { '<leader>mS', 'Toggle sign column display' },
         rebake = { '<leader>mr', 'Rebake stale sigil at cursor' },
@@ -135,6 +140,8 @@ local defaults = {
             rebake = '<C-r>',
             annotate = '<C-e>',
         },
+        include_numbered = false, -- surface 0-9 marks in the picker
+        include_builtin = false, -- surface builtin marks in the picker
     },
 }
 
@@ -328,6 +335,14 @@ local function setup_keymaps(km)
     if km.rebake then
         map(km.rebake, M.rebake)
     end
+    if km.restore_selection then
+        map(km.restore_selection, M.restore_selection)
+    end
+    if km.explorer then
+        map(km.explorer, function()
+            M.marks_explorer()
+        end)
+    end
 
     if km.pick_all then
         map(km.pick_all, function()
@@ -350,6 +365,15 @@ local function setup_keymaps(km)
         vim.keymap.set({ 'n', 'x', 'o' }, '`', function()
             return nav.router('`')
         end, { expr = true, desc = 'Smart mark router (charwise)', silent = true })
+        -- Jumpless routing: g'/g` jump without touching the jumplist.
+        -- Uppercase sigils still use the smart jumpless jump; every other
+        -- mark falls back to Neovim's native jumpless behaviour.
+        vim.keymap.set({ 'n', 'x', 'o' }, "g'", function()
+            return nav.router("'", { jumpless = true })
+        end, { expr = true, desc = 'Smart jumpless jump (linewise)', silent = true })
+        vim.keymap.set({ 'n', 'x', 'o' }, 'g`', function()
+            return nav.router('`', { jumpless = true })
+        end, { expr = true, desc = 'Smart jumpless jump (charwise)', silent = true })
     end
 end
 
@@ -767,6 +791,13 @@ end
 function M.pick(opts)
     picker.open(opts or {})
 end
+--- Open the mark explorer for the current buffer (or an explicit scope).
+--- Lists every mark kind — local, sigils, builtins, and numbered — with
+--- quick delete (see :SigilsMarks for the picker keymaps).
+---@param scope? string  forwarded to picker.open (defaults to 'explorer')
+function M.marks_explorer(scope)
+    picker.open({ scope = scope or 'explorer' })
+end
 
 --- Direct access to the picker module for advanced usage.
 M.picker = picker
@@ -832,6 +863,11 @@ end
 --- Toggle sign column visibility for all attached buffers.
 function M.toggle_signs()
     signs.toggle()
+end
+--- Re-select the last visual selection (mirrors native |gv|) and benefit from
+--- the '< '>' signs sigils now renders. Delegates to native gv.
+function M.restore_selection()
+    vim.cmd('normal! gv')
 end
 
 --- Add or remove the current buffer's file from the persistent project file list.
@@ -930,6 +966,18 @@ function M.setup(opts)
 
     setup_autocmds()
     rehydrate_loaded_buffers()
+    -- Mark explorer + delmarks wrapper + selection-restore commands.
+    vim.api.nvim_create_user_command('SigilsMarks', function(o)
+        M.marks_explorer((o.args ~= '' and o.args) or nil)
+    end, { nargs = '*', desc = 'sigils: explore all marks (incl. builtin + numbered)' })
+
+    vim.api.nvim_create_user_command('SigilsDelmarks', function(o)
+        vim.cmd('delmarks ' .. (o.args ~= '' and o.args or ''))
+    end, { nargs = '*', desc = 'sigils: delete marks (wrapper around :delmarks)' })
+
+    vim.api.nvim_create_user_command('SigilsRestoreSelection', function()
+        M.restore_selection()
+    end, { desc = 'sigils: re-select last visual selection (gv)' })
 
     if config.keymaps ~= false then
         setup_keymaps(type(config.keymaps) == 'table' and config.keymaps or defaults.keymaps)

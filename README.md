@@ -38,7 +38,7 @@ end })
 
 ```lua
 require('sigils').setup({
-  builtin_marks = { '.', '^' },
+  builtin_marks = { '.', '^', '[', ']', '<', '>' }, -- also render selection/change marks
   cyclic = true,
   notify = true,
 
@@ -49,6 +49,7 @@ require('sigils').setup({
 
   router = {
     enabled = true,
+    view_restore = true, -- restore saved window topline on sigil jumps
   },
 
   fuzzy_rebake = {
@@ -61,8 +62,10 @@ require('sigils').setup({
     enabled = true,
     lower   = { text = '', hl = 'MarkSignHL',         priority = 12 },
     upper   = { text = '', hl = 'MarkSignUpperHL',    priority = 14 },
+    numbered = { text = '', hl = 'MarkSignNumHL',  priority = 10 }, -- shada 0-9 marks
     builtin = { text = '.', hl = 'MarkSignBuiltinHL', priority = 11 },
   },
+    numbered_marks = { enabled = true }, -- render shada 0-9 marks
 
   -- Automatically widen signcolumn to 'yes:2' when gitsigns/signify/gitgutter
   -- is detected, to avoid sign overlap.
@@ -108,6 +111,8 @@ require('sigils').setup({
       annotate = '<C-e>',
     },
   },
+    include_numbered = false, -- surface 0-9 marks in the picker
+    include_builtin = false, -- surface builtin marks in the picker
 })
 ```
 
@@ -195,6 +200,8 @@ The file is created automatically on first save. To use a custom path, set
 | `sigils.refresh()` | Force refresh signs |
 | `sigils.toggle_signs()` | Toggle sign display |
 | `sigils.rebake()` | Re-snapshot a sigil at the current cursor position |
+| `sigils.restore_selection()` | Re-select last visual selection (gv) |
+| `sigils.marks_explorer(scope?)` | Open the mark explorer (`:SigilsMarks`) |
 
 ## Keymaps
 
@@ -211,6 +218,8 @@ The file is created automatically on first save. To use a custom path, set
 | `<leader>mm` | Pick all marks |
 | `<leader>mM` | Pick buffer marks |
 | `<leader>mP` | Preview mark |
+| `<leader>mg` | Restore last visual selection |
+| `<leader>mx` | Explore all marks (`:SigilsMarks`) |
 | `<leader>mS` | Toggle sign display |
 | `<leader>mr` | Rebake stale sigil at cursor |
 
@@ -262,6 +271,8 @@ they appear in the picker regardless of whether they have marks.
 The router (`'` and `` ` ``) intercepts mark jumps and dispatches them through
 the sigil-aware path for uppercase marks, falling back to native Neovim
 behavior for everything else.
+- `g'` / `g\``: jumpless variant — same routing, but the destination is omitted from the jumplist. Uppercase sigils use the smart jumpless jump; every other mark falls back to native jumpless behavior.
+- **View restore**: with `router.view_restore` enabled (default), a sigil jump (`'` or `g'`) restores the window topline captured when the sigil was set. Native `a-z`/builtin jumps keep Neovim's own `jumpoptions=view` behavior (sigils does not intercept them).
 
 - `'A`–`'Z`: sigil-aware jump, cross-file if the sigil points to another buffer
 - `'a`–`'z`: local jump, never leaves the current buffer
@@ -282,6 +293,29 @@ and annotations. Picker actions available from the list:
 Entries are grouped by directory and file. Each row shows a status marker on the
 left, annotation/symbol text in the middle, and line number with stale state on
 the right.
+## Selection, change & numbered marks
+
+sigils now surfaces the rest of Vim's `:help mark-motions` vocabulary
+alongside its `a-z`/`A-Z` handling:
+
+- **Selection & change marks** (`[`, `]`, `<`, `>`): rendered as signs by
+  default via the expanded `builtin_marks = { '.', '^', '[', ']', '<', '>' }`.
+  `'` (last jump origin) is intentionally excluded to avoid a sign on every
+  jump line — add it to `builtin_marks` if you want it.
+- **`gv`-style restore** — `sigils.restore_selection()` (and
+  `:SigilsRestoreSelection` / `<leader>mg`) re-selects the last visual
+  selection; the `<`/`>` signs show which lines a restore will hit.
+- **Numbered marks `0-9`** — shada-backed; rendered via `signs.numbered`
+  (`MarkSignNumHL`) when `numbered_marks.enabled` (default `true`), and
+  listed in the picker/explorer.
+- **Jumpless `g'` / `g\``** — routed through sigils' router without
+  touching the jumplist; uppercase sigils still use the smart jumpless
+  jump. Native `a-z`/builtin jumps keep Neovim's own `jumpoptions=view`.
+- **`:SigilsMarks`** — opens the mark explorer, listing every mark in the
+  buffer (local, sigils, builtins, and numbered) with quick delete
+  (`<C-x>` on a `0-9` row deletes it; builtin rows refuse with a warning).
+- **`:SigilsDelmarks`** — thin `:delmarks` wrapper.
+
 
 ## Navigation behavior
 

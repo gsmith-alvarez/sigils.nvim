@@ -62,6 +62,7 @@ local M = {}
 ---@field note    string|nil   user annotation text
 ---@field symbol  string|nil   treesitter symbol context (reserved)
 ---@field content string|nil   line text snapshot for stale detection
+---@field view    integer|nil   window topline captured when set (view restore on jump)
 
 ---@class ProjectEntry
 ---@field id      string       stable normalised identity (relative or absolute)
@@ -351,7 +352,7 @@ local function scan_marks(bufnr)
     end
 
     -- Builtin marks: also buffer-local.
-    for _, char in ipairs({ '.', '^', '<', '>', "'" }) do
+    for _, char in ipairs({ '.', '^', '[', ']', '<', '>', "'" }) do
         local pos = vim.api.nvim_buf_get_mark(bufnr, char)
         if pos[1] ~= 0 then
             marks[char] = { line = pos[1], col = pos[2] }
@@ -368,6 +369,13 @@ local function scan_marks(bufnr)
             if mark_file == buf_name then
                 marks[char] = { line = entry.pos[2], col = entry.pos[3], file = mark_file }
             end
+        end
+    end
+    -- Numbered marks 0-9 are shada-backed and buffer/file-scoped.
+    for digit in ('0123456789'):gmatch('.') do
+        local pos = vim.api.nvim_buf_get_mark(bufnr, digit)
+        if pos[1] ~= 0 then
+            marks[digit] = { line = pos[1], col = pos[2] }
         end
     end
 
@@ -550,6 +558,10 @@ function M.update_sigil_from_mark(char, bufnr)
     if pos[1] == 0 then
         return false, nil
     end -- mark was not set
+    -- Capture the window's top line so a later jump can restore the viewport
+    -- (Feature 3 — jumpless view restore). line('w0') is the first visible
+    -- line in the current window for this buffer.
+    local view = vim.fn.line('w0')
 
     -- Build the identity for this buffer relative to the sigil's project root.
     local abs_root = vim.fn.fnamemodify(root, ':p')
@@ -568,16 +580,17 @@ function M.update_sigil_from_mark(char, bufnr)
         and existing.line == pos[1]
         and existing.content == content
         and existing.symbol == symbol
+        and existing.view == view
     then
         return false, nil
     end
-
     ctx.sigils[char] = {
         file = identity,
         line = pos[1],
         note = existing and existing.note or nil, -- preserve the user's note
         symbol = symbol,
         content = content,
+        view = view, -- window topline captured when the mark was set
     }
     return true, root
 end
