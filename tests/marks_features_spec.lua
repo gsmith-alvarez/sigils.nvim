@@ -22,7 +22,7 @@ local default_config = {
     builtin = { text = '.', hl = 'MarkSignBuiltinHL', priority = 11 },
     numbered = { text = '', hl = 'MarkSignNumHL', priority = 10 },
   },
-  builtin_marks = { '.', '^', '[', ']', '<', '>' },
+  builtin_marks = { enabled = true, chars = { '.', '^', '[', ']', '<', '>' } },
   numbered_marks = { enabled = true },
   excluded_filetypes = {},
   excluded_buftypes = {},
@@ -70,6 +70,48 @@ test('builtin signs render for [ and ]', function()
   end
   assert(has_open, 'expected extmark with sign_text starting "["')
   assert(has_close, 'expected extmark with sign_text starting "]"')
+  vim.cmd('delmarks [')
+  vim.cmd('delmarks ]')
+  vim.api.nvim_buf_delete(bufnr, { force = true })
+end)
+
+test('builtin signs are off by default (enabled = false)', function()
+  local signs = require('sigils.signs')
+  local state = require('sigils.state')
+  state.reset()
+  signs.setup({
+    signs = {
+      enabled = true,
+      lower = { text = '', hl = 'MarkSignHL', priority = 12 },
+      upper = { text = '', hl = 'MarkSignUpperHL', priority = 14 },
+      builtin = { text = '.', hl = 'MarkSignBuiltinHL', priority = 11 },
+      numbered = { text = '', hl = 'MarkSignNumHL', priority = 10 },
+    },
+    numbered_marks = { enabled = false },
+    builtin_marks = { enabled = false, chars = { '[', ']' } },
+    excluded_filetypes = {},
+    excluded_buftypes = {},
+  })
+
+  local bufnr = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_set_current_buf(bufnr)
+  vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { 'line 1', 'line 2', 'line 3' })
+  vim.api.nvim_win_set_cursor(0, { 2, 0 })
+  vim.cmd('normal! m[')
+  vim.cmd('normal! m]')
+
+  state.invalidate(bufnr)
+  signs.refresh(bufnr)
+
+  local ns = vim.api.nvim_create_namespace('sigils_signs')
+  local extmarks = vim.api.nvim_buf_get_extmarks(bufnr, ns, 0, -1, { details = true })
+  for _, em in ipairs(extmarks) do
+    local details = em[4]
+    if details.sign_text then
+      assert(details.sign_text:sub(1, 1) ~= '[' and details.sign_text:sub(1, 1) ~= ']',
+        'expected NO builtin sign when builtin_marks.enabled is false')
+    end
+  end
   vim.cmd('delmarks [')
   vim.cmd('delmarks ]')
   vim.api.nvim_buf_delete(bufnr, { force = true })

@@ -52,7 +52,7 @@ local buffer_roots = {}
 ---@class KeymapEntry  { [1]: string key, [2]: string description }
 
 ---@class SigilsConfig
----@field builtin_marks      string[]       builtin mark chars to render (e.g. {'.', '^'})
+---@field builtin_marks      { enabled: boolean, chars: string[] }  builtin/auto-set marks to render in the gutter (off by default)
 ---@field cyclic             boolean        wrap at buffer/project edges during next/prev
 ---@field notify             boolean        show notifications on mark operations
 ---@field persist            { path: string|nil }
@@ -67,7 +67,7 @@ local buffer_roots = {}
 ---@field picker             table
 
 local defaults = {
-    builtin_marks = { '.', '^', '[', ']', '<', '>' },
+    builtin_marks = { enabled = false, chars = { '.', '^', '[', ']', '<', '>' } }, -- builtin/auto-set marks in gutter (off by default)
     cyclic = true,
     notify = true,
 
@@ -94,7 +94,7 @@ local defaults = {
         numbered = { text = '', hl = 'MarkSignNumHL', priority = 10 },
         builtin = { text = '.', hl = 'MarkSignBuiltinHL', priority = 11 },
     },
-    numbered_marks = { enabled = true }, -- render shada 0-9 marks
+    numbered_marks = { enabled = false }, -- render shada 0-9 marks (off by default)
 
     -- When true, sigils detects whether gitsigns/signify/gitgutter is loaded
     -- and widens signcolumn to 'yes:2' to prevent sign overlap.

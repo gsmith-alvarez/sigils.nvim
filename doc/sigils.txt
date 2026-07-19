@@ -59,11 +59,12 @@ The quote router keeps lowercase `'a`..`'z` jumps local to the current buffer.
 The picker presents a collection-style list grouped by directory and file, with
 left status markers, middle annotation/symbol text, and right line/state info.
 Actions support jump, delete, annotate, and rebake.
-Selection/change marks (`[`, `]`, `<`, `>`) render as signs by
-default via the expanded `builtin_marks`. `restore_selection()`
-(`:SigilsRestoreSelection`, `<leader>mg`) re-selects the last
-visual selection. Numbered `0-9` marks render via `signs.numbered`
-and appear in the picker. The jumpless `g'`/`g\`` maps route
+Selection/change marks (`[`, `]`, `<`, `>`) render as signs only when
+`builtin_marks.enabled` is true (default false). `restore_selection()`
+(:SigilsRestoreSelection, `<leader>mg`) re-selects the last visual selection.
+Numbered `0-9` marks render via `signs.numbered` when `numbered_marks.enabled`
+is true (default false), and appear in the picker. The jumpless `g'`/`g\`` maps
+route
 through the same router without touching the jumplist. `:SigilsMarks`
 opens an explorer listing every mark (local, sigil, builtin, numbered)
 with quick delete; `:SigilsDelmarks` wraps `:delmarks`.

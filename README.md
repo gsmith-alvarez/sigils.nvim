@@ -38,7 +38,7 @@ end })
 
 ```lua
 require('sigils').setup({
-  builtin_marks = { '.', '^', '[', ']', '<', '>' }, -- also render selection/change marks
+  builtin_marks = { enabled = false, chars = { '.', '^', '[', ']', '<', '>' } }, -- builtin/auto-set marks in gutter (off by default)
   cyclic = true,
   notify = true,
 
@@ -85,6 +85,7 @@ require('sigils').setup({
     prev         = { '[m', 'Previous mark' },
     pick_all     = { '<leader>mm', 'Pick all marks' },
     pick_buf     = { '<leader>mM', 'Pick buffer marks' },
+    explorer     = { '<leader>mx', 'Explore all marks (SigilsMarks)' },
     preview      = { '<leader>mP', 'Preview mark' },
     toggle_signs = { '<leader>mS', 'Toggle sign column display' },
     rebake       = { '<leader>mr', 'Rebake stale sigil at cursor' },
@@ -298,16 +299,17 @@ the right.
 sigils now surfaces the rest of Vim's `:help mark-motions` vocabulary
 alongside its `a-z`/`A-Z` handling:
 
-- **Selection & change marks** (`[`, `]`, `<`, `>`): rendered as signs by
-  default via the expanded `builtin_marks = { '.', '^', '[', ']', '<', '>' }`.
-  `'` (last jump origin) is intentionally excluded to avoid a sign on every
-  jump line — add it to `builtin_marks` if you want it.
+- **Selection & change marks** (`[`, `]`, `<`, `>`): rendered as signs only
+  when `builtin_marks.enabled` is `true` (default `false`). Enable them with
+  `builtin_marks = { enabled = true, chars = { '.', '^', '[', ']', '<', '>' } }`.
+  `'` (last jump origin) is intentionally excluded from the default `chars` to
+  avoid a sign on every jump line — add it if you want it.
 - **`gv`-style restore** — `sigils.restore_selection()` (and
   `:SigilsRestoreSelection` / `<leader>mg`) re-selects the last visual
   selection; the `<`/`>` signs show which lines a restore will hit.
 - **Numbered marks `0-9`** — shada-backed; rendered via `signs.numbered`
-  (`MarkSignNumHL`) when `numbered_marks.enabled` (default `true`), and
-  listed in the picker/explorer.
+  (`MarkSignNumHL`) when `numbered_marks.enabled` is `true` (default `false`),
+  and listed in the picker/explorer.
 - **Jumpless `g'` / `g\``** — routed through sigils' router without
   touching the jumplist; uppercase sigils still use the smart jumpless
   jump. Native `a-z`/builtin jumps keep Neovim's own `jumpoptions=view`.

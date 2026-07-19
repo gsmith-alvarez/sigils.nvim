@@ -35,8 +35,9 @@ function M.is_lower(char)
 end
 
 -- The subset of builtin Neovim marks that the plugin optionally renders signs
--- for. Only marks listed in config.builtin_marks are actually shown; this set
--- is just the universe of marks the plugin knows about.
+-- for. Only marks listed in config.builtin_marks.chars are shown, and only
+-- when config.builtin_marks.enabled is true. This set is just the universe of
+-- marks the plugin knows about.
 local builtin_mark_set = {
     ['.'] = true, -- last change position
     ['^'] = true, -- last insert position
@@ -45,6 +46,7 @@ local builtin_mark_set = {
     ['<'] = true, -- start of last visual selection
     ['>'] = true, -- end of last visual selection
     ["'"] = true, -- position before last jump
+    ["`"] = true, -- position before last jump (charwise)
 }
 
 ---@param char string  single character

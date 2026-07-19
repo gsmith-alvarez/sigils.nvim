@@ -16,7 +16,7 @@ local default_config = {
     upper = { text = '', hl = 'MarkSignUpperHL', priority = 14 },
     builtin = { text = '.', hl = 'MarkSignBuiltinHL', priority = 11 },
   },
-  builtin_marks = { '.', '^' },
+  builtin_marks = { enabled = true, chars = { '.', '^' } },
   excluded_filetypes = {},
   excluded_buftypes = {},
 }

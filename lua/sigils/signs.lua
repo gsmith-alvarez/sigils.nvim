@@ -63,10 +63,15 @@ function M.refresh(bufnr)
 
     local marks = state.get_marks(bufnr)
 
-    -- Build a fast lookup from the user's builtin_marks list so we don't
-    -- iterate it for every mark character inside the loop.
+    -- Builtin/auto-set marks (`.`, `^`, `[`, `]`, `<`, `>`, `'`, …) render only
+    -- when the user opts in via config.builtin_marks.enabled. The char list may
+    -- be the new table form `{ enabled, chars }` or the legacy bare-list form
+    -- `{ '.', '^', … }` (treated as disabled, for back-compat).
+    local builtin_cfg = config.builtin_marks
+    local builtin_enabled = type(builtin_cfg) == 'table' and builtin_cfg.enabled or false
+    local builtin_chars = (type(builtin_cfg) == 'table' and builtin_cfg.chars) or builtin_cfg or {}
     local builtin_set = {}
-    for _, b in ipairs(config.builtin_marks or {}) do
+    for _, b in ipairs(builtin_chars) do
         builtin_set[b] = true
     end
 
@@ -76,7 +81,7 @@ function M.refresh(bufnr)
             sign_cfg = config.signs.lower
         elseif util.is_upper(char) then
             sign_cfg = config.signs.upper
-        elseif util.is_builtin(char) and builtin_set[char] then
+        elseif util.is_builtin(char) and builtin_enabled and builtin_set[char] then
             -- Only render builtins the user explicitly opted into.
             sign_cfg = config.signs.builtin
         elseif util.is_numbered(char) and config.numbered_marks and config.numbered_marks.enabled then
